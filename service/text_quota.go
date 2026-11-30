@@ -680,9 +680,11 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	relayInfo.PerformanceOutputTokens = int64(summary.CompletionTokens)
 	// Model-drift sample (success settlement only; failures are not counted).
 	// Labelled by the client-requested model to match the drift comparison, which
-	// is OriginModelName vs upstream/returned. No-op when metrics are disabled.
+	// is OriginModelName vs upstream/returned. api_key carries the resolved
+	// customer API key ID. No-op when metrics are disabled.
+	customerAPIKey, _ := common.CustomerFromContext(ctx)
 	prommetrics.RecordDrift(relayInfo.OriginModelName, relayInfo.UsingGroup, strconv.Itoa(relayInfo.ChannelId),
-		relayInfo.ResponseModel.Mismatch())
+		customerAPIKey, relayInfo.ResponseModel.Mismatch())
 	// Claude stream usage check sample: only streams that delivered both
 	// message_start and message_delta are counted. Reporting only; the charge
 	// above is unchanged. No-op when metrics are disabled.

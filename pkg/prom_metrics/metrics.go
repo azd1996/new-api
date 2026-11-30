@@ -159,12 +159,12 @@ func Init() {
 		}, []string{"model", "group", "channel"})
 		driftRequests = prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "newapi_drift_requests_total",
-			Help: "Total settled relay requests scanned for model drift (denominator), by client-requested model, group and channel.",
-		}, []string{"model", "group", "channel"})
+			Help: "Total settled relay requests scanned for model drift (denominator), by client-requested model, group, channel and customer API key.",
+		}, []string{"model", "group", "channel", "api_key"})
 		driftMismatch = prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "newapi_drift_mismatch_total",
-			Help: "Settled relay requests whose upstream returned model matched neither the requested nor upstream model (numerator), by client-requested model, group and channel.",
-		}, []string{"model", "group", "channel"})
+			Help: "Settled relay requests whose upstream returned model matched neither the requested nor upstream model (numerator), by client-requested model, group, channel and customer API key.",
+		}, []string{"model", "group", "channel", "api_key"})
 		usageCheckRequests = prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "newapi_usage_check_total",
 			Help: "Settled Claude stream requests whose message_start and message_delta input usage were compared (denominator), by client-requested model, group and channel.",
@@ -325,18 +325,19 @@ func RecordStatAmounts(model, group, channel string, hasCustomer bool, channelSt
 }
 
 // RecordDrift records one settled relay request for the model-drift counters.
-// model is the client-requested model, group the group used and channel the
-// upstream channel id. requests is always incremented; mismatch is additionally
-// incremented when the upstream returned model matched neither the requested nor
-// upstream model. Failed requests are not recorded (call this only on the success
+// model is the client-requested model, group the group used, channel the
+// upstream channel id and apiKey the customer API key ID resolved for the
+// request. requests is always incremented; mismatch is additionally incremented
+// when the upstream returned model matched neither the requested nor upstream
+// model. Failed requests are not recorded (call this only on the success
 // settlement path). No-op when metrics are disabled.
-func RecordDrift(model, group, channel string, mismatch bool) {
+func RecordDrift(model, group, channel, apiKey string, mismatch bool) {
 	if registry == nil {
 		return
 	}
-	driftRequests.WithLabelValues(model, group, channel).Inc()
+	driftRequests.WithLabelValues(model, group, channel, apiKey).Inc()
 	if mismatch {
-		driftMismatch.WithLabelValues(model, group, channel).Inc()
+		driftMismatch.WithLabelValues(model, group, channel, apiKey).Inc()
 	}
 }
 
