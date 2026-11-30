@@ -167,3 +167,10 @@ export interface AIGeneratedRule {
   samples: string[]
   matched_sample: boolean
 }
+
+// The AI generation prompt: the effective value and the built-in default the
+// UI offers as a reset target.
+export interface ErrorSignatureAIPrompt {
+  prompt: string
+  default_prompt: string
+}

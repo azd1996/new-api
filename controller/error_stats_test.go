@@ -3,6 +3,7 @@ package controller
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -98,7 +99,8 @@ Hope this helps!`,
 }
 
 // TestBuildAIRulePrompt verifies the prompt carries the contract and the data
-// the model needs: rule semantics, the normalized signature, raw samples, the
+// the model needs: the generation guidance (including the preferred
+// capture-and-replace style), the normalized signature, raw samples, the
 // admin's attribution vocabulary, and the existing rule names to avoid.
 func TestBuildAIRulePrompt(t *testing.T) {
 	prompt := buildAIRulePrompt(
@@ -108,6 +110,7 @@ func TestBuildAIRulePrompt(t *testing.T) {
 		},
 		[]string{"status_code=400, ValidationException: invalid signature in request 123"},
 		[]string{"already-configured-rule"},
+		defaultErrorSignatureAIPrompt,
 	)
 
 	for _, want := range []string{
@@ -117,7 +120,33 @@ func TestBuildAIRulePrompt(t *testing.T) {
 		"already-configured-rule",
 		"RE2",
 		"kebab-case",
+		"capture-and-replace",
+		"No available capacity for model )\\S+( right now",
+		"${1}*${2}",
+		"(No permission to access group )\\S+",
+		"${1}*",
 	} {
 		assert.Contains(t, prompt, want)
 	}
+}
+
+// TestGetEffectiveAIPrompt verifies the fallback to the built-in default and
+// that an admin-saved prompt takes effect immediately.
+func TestGetEffectiveAIPrompt(t *testing.T) {
+	assert.Equal(t, defaultErrorSignatureAIPrompt, getEffectiveAIPrompt())
+
+	custom := "Prefer short fixed signatures."
+	common.OptionMapRWMutex.Lock()
+	if common.OptionMap == nil {
+		common.OptionMap = make(map[string]string)
+	}
+	common.OptionMap[errorSignatureAIPromptOptionKey] = custom
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		delete(common.OptionMap, errorSignatureAIPromptOptionKey)
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	assert.Equal(t, custom, getEffectiveAIPrompt())
 }

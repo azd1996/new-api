@@ -35,6 +35,7 @@ import {
   getErrorStats,
   upsertErrorAlias,
 } from './api'
+import { ErrorSignatureAIPromptDialog } from './components/error-signature-ai-prompt-dialog'
 import { ErrorSignatureAIRuleDialog } from './components/error-signature-ai-rule-dialog'
 import { ErrorSignatureRuleSuggestionsDialog } from './components/error-signature-rule-suggestions-dialog'
 import { ErrorSignatureRulesDialog } from './components/error-signature-rules-dialog'
@@ -239,6 +240,7 @@ export function ErrorStats() {
   const [aiRuleItem, setAiRuleItem] = useState<ErrorStatItem | null>(null)
   const [aiRuleResult, setAiRuleResult] = useState<AIGeneratedRule | null>(null)
   const [aiRuleError, setAiRuleError] = useState<string | null>(null)
+  const [aiPromptOpen, setAiPromptOpen] = useState(false)
 
   const generateRuleMutation = useMutation({
     mutationFn: generateErrorSignatureRule,
@@ -526,6 +528,11 @@ export function ErrorStats() {
               attributionOptions={attributionOptions}
               onRegenerate={handleRegenerateAIRule}
               onAddRule={handleAddAIRule}
+              onOpenPrompt={() => setAiPromptOpen(true)}
+            />
+            <ErrorSignatureAIPromptDialog
+              open={aiPromptOpen}
+              onOpenChange={setAiPromptOpen}
             />
           </div>
         )}

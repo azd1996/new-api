@@ -62,6 +62,7 @@ function renderDialog(
     error: string | null
     onAddRule: (rule: SignatureRule) => void
     onRegenerate: () => void
+    onOpenPrompt: () => void
   }>
 ) {
   const onAddRule = vi.fn()
@@ -77,6 +78,7 @@ function renderDialog(
       attributionOptions={['客户端问题-可解决', '源站问题']}
       onRegenerate={onRegenerate}
       onAddRule={onAddRule}
+      onOpenPrompt={vi.fn()}
       {...overrides}
     />
   )

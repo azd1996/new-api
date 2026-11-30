@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { FileText, Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -42,6 +42,7 @@ interface ErrorSignatureAIRuleDialogProps {
   attributionOptions: string[]
   onRegenerate: () => void
   onAddRule: (rule: SignatureRule) => void
+  onOpenPrompt: () => void
 }
 
 export function ErrorSignatureAIRuleDialog(
@@ -99,6 +100,16 @@ export function ErrorSignatureAIRuleDialog(
       contentClassName='sm:max-w-3xl'
       footer={
         <>
+          <Button
+            type='button'
+            variant='ghost'
+            size='sm'
+            onClick={props.onOpenPrompt}
+          >
+            <FileText className='size-3.5' aria-hidden='true' />
+            {t('AI prompt')}
+          </Button>
+          <div className='flex-1' />
           <Button
             type='button'
             variant='outline'

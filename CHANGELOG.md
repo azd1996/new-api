@@ -5,6 +5,13 @@
 
 > 说明：本文件在前端构建时被打包进「系统设置 → 运维 → 维护」页。修改后需重新执行 `bun run build` 才会在页面生效。
 
+## [2026-11-30]
+
+### 变更 Changed
+
+- **AI 生成归一化规则默认采用「捕获 + `*` 替换」签名风格**：默认提示词改为优先让 AI 捕获稳定前后文、用模板把动态值替换为字面 `*`，动态值绝不进入签名。例如 `No available capacity for model claude-sonnet-4-5 right now. Please retry later.` 归一化为 `No available capacity for model * right now`（pattern `(No available capacity for model )\S+( right now)` + signature `${1}*${2}`）；`No permission to access group gemini-vt` 归一化为 `No permission to access group *`。仅当错误完全不含变量时才允许固定文本签名。
+- **AI 生成提示词可在界面编辑**：AI 规则弹窗新增「AI prompt」按钮，打开提示词编辑器，支持编辑、恢复内置默认和保存（上限 20000 字符），持久化为 Option `ErrorSignatureAIPrompt`（空 = 使用默认）。新增接口 `GET/PUT /api/log/error-signature-rules/ai-prompt`（仅管理员）。系统仍会自动在提示词后附加当前签名、原始错误样例、现有规则名和固定的 JSON 输出契约；保存后下一次生成立即生效。
+
 ## [2026-11-25]
 
 ### 新增 Added

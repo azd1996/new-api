@@ -20,6 +20,14 @@ import (
 // normalization rule set across restarts.
 const errorSignatureRulesOptionKey = "ErrorSignatureRules"
 
+// errorSignatureAIPromptOptionKey persists the admin-edited AI generation
+// prompt. Empty means the built-in default is used.
+const errorSignatureAIPromptOptionKey = "ErrorSignatureAIPrompt"
+
+// maxErrorSignatureAIPromptLength caps the editable prompt so a runaway edit
+// cannot bloat every AI request.
+const maxErrorSignatureAIPromptLength = 20000
+
 // errorStatusFromSignaturePattern pulls the leading `status_code=NNN` that
 // RecordErrorLog prefixes onto every error message, so the stats row can expose
 // the HTTP status without a second query.
@@ -332,28 +340,69 @@ var aiRuleAttributionOptions = []string{
 
 const aiRuleSystemPrompt = "You are a reliability engineer writing classification rules for an AI API gateway's detailed error statistics. You output only a JSON object, with no markdown fences and no explanations."
 
-// buildAIRulePrompt describes the rule contract and the observed errors to the
-// assistant. Names use kebab-case because the rule name doubles as the stable
-// detailed-error type key; attribution values are the admin's configured set.
-func buildAIRulePrompt(req aiGeneratedRuleRequest, samples, existingRuleNames []string) string {
+// defaultErrorSignatureAIPrompt is the admin-editable generation guidance. It
+// is followed by the signature, raw samples and existing rule names at request
+// time. The capture-and-replace style is the operator's preferred output:
+// variable tokens become a literal * while stable surrounding text is kept.
+const defaultErrorSignatureAIPrompt = `Generate ONE normalization rule that matches the error class below.
+
+Rule fields:
+- name: a short, stable kebab-case class name (also the displayed detailed error type), e.g. bedrock-invalid-thinking-signature.
+- pattern: a Go RE2 regular expression matched UNANCHORED against the complete raw error string.
+- signature: the stable normalized display signature.
+- attribution: the single best option from the provided list; use an empty string only if the choice is genuinely ambiguous.
+- note: a concise English explanation of why this error class exists, or an empty string.
+- enabled: true.
+
+Signature style (preferred):
+- Use a capture-and-replace template: capture the stable text surrounding a variable token, and put a literal * in the signature where the variable value was. Unmatched raw prefix/suffix (such as trailing "Please retry later.") is discarded automatically.
+- Example 1:
+  raw: No available capacity for model claude-sonnet-4-5 right now. Please retry later.
+  pattern: (No available capacity for model )\S+( right now)
+  signature: ${1}*${2}
+  normalized output: No available capacity for model * right now
+- Example 2:
+  raw: No permission to access group gemini-vt
+  pattern: (No permission to access group )\S+
+  signature: ${1}*
+  normalized output: No permission to access group *
+- Every dynamic value (model name, group name, ID, number, timestamp, path) must become * or be dropped; it must never leak into the signature.
+- Keep enough surrounding stable context that the class stays specific; avoid overly generic patterns such as "error".
+- A fixed-text signature is acceptable only when the error contains no variable part.
+
+Pattern requirements:
+- RE2 only: no lookahead, lookbehind, or backreferences.
+- Do not anchor with ^ or $; raw errors often have dynamic prefixes such as status_code=..., request ids, timestamps, and account or model names.
+- Escape regex metacharacters.
+- The signature is a template, not a regex: reference captures with ${1}, ${2} or named groups, and never put regex syntax such as .* or \S+ in it.
+`
+
+// getEffectiveAIPrompt returns the admin-configured generation prompt, falling
+// back to the built-in default when it is empty.
+func getEffectiveAIPrompt() string {
+	common.OptionMapRWMutex.RLock()
+	prompt := common.OptionMap[errorSignatureAIPromptOptionKey]
+	common.OptionMapRWMutex.RUnlock()
+	if strings.TrimSpace(prompt) == "" {
+		return defaultErrorSignatureAIPrompt
+	}
+	return prompt
+}
+
+// buildAIRulePrompt assembles the user message: the admin-editable guidance
+// (default above) followed by the signature, raw samples, existing rule names
+// and the fixed JSON output contract.
+func buildAIRulePrompt(req aiGeneratedRuleRequest, samples, existingRuleNames []string, guidance string) string {
 	attributions := req.AttributionOptions
 	if len(attributions) == 0 {
 		attributions = aiRuleAttributionOptions
 	}
 
 	var b strings.Builder
-	b.WriteString("The gateway classifies every upstream error with ordered rules; the first matching enabled rule wins. Generate ONE rule that matches the error class below.\n\n")
-	b.WriteString("Rule fields:\n")
-	b.WriteString("- name: a short, stable kebab-case class name (also the displayed detailed error type), e.g. bedrock-invalid-thinking-signature.\n")
-	b.WriteString("- pattern: a Go RE2 regular expression matched UNANCHORED against the complete raw error string.\n")
-	b.WriteString("- signature: the stable normalized display signature. Use fixed text, or a template referencing capture groups like ${1}. It must not retain dynamic IDs, numbers, or timestamps.\n")
-	b.WriteString("- attribution: the single best option from this list: ")
+	b.WriteString(strings.TrimSpace(guidance))
+	b.WriteString("\n\nAttribution options: ")
 	b.WriteString(strings.Join(attributions, ", "))
-	b.WriteString(". Use an empty string only if the choice is genuinely ambiguous.\n")
-	b.WriteString("- note: a concise English explanation of why this error class exists, or an empty string.\n")
-	b.WriteString("- enabled: true.\n\n")
-	b.WriteString("Pattern requirements: RE2 only (no lookahead, lookbehind, or backreferences); do not anchor with ^ or $; escape regex metacharacters; match a distinctive stable fragment rather than the whole message; ignore dynamic prefixes such as status_code=..., request ids, timestamps, and account or model names.\n\n")
-	b.WriteString("Currently normalized signature:\n")
+	b.WriteString("\n\nCurrently normalized signature:\n")
 	b.WriteString(req.Signature)
 	b.WriteString("\n\nRaw error samples (newest first):\n")
 	for i, sample := range samples {
@@ -443,7 +492,7 @@ func GenerateErrorSignatureRule(c *gin.Context) {
 	response, err := LLMChat(c.Request.Context(), common.GetContextKeyInt(c, constant.ContextKeyUserId), LLMChatRequest{
 		Messages: []LLMChatMessage{
 			{Role: "system", Content: aiRuleSystemPrompt},
-			{Role: "user", Content: buildAIRulePrompt(req, samples, existingNames)},
+			{Role: "user", Content: buildAIRulePrompt(req, samples, existingNames, getEffectiveAIPrompt())},
 		},
 	})
 	if err != nil {
@@ -466,4 +515,47 @@ func GenerateErrorSignatureRule(c *gin.Context) {
 		}
 	}
 	common.ApiSuccess(c, aiGeneratedRule{Rule: rule, Samples: samples, MatchedSample: matched})
+}
+
+// aiPromptResponse is the contract for reading the AI generation prompt.
+type aiPromptResponse struct {
+	Prompt        string `json:"prompt"`
+	DefaultPrompt string `json:"default_prompt"`
+}
+
+// GetErrorSignatureAIPrompt returns the AI generation prompt currently in
+// effect, along with the built-in default so the UI can offer a reset. Admin
+// only.
+func GetErrorSignatureAIPrompt(c *gin.Context) {
+	common.ApiSuccess(c, aiPromptResponse{
+		Prompt:        getEffectiveAIPrompt(),
+		DefaultPrompt: defaultErrorSignatureAIPrompt,
+	})
+}
+
+type updateErrorSignatureAIPromptRequest struct {
+	Prompt string `json:"prompt"`
+}
+
+// UpdateErrorSignatureAIPrompt persists the admin-edited AI generation prompt.
+// An empty value means "use the built-in default". Admin only.
+func UpdateErrorSignatureAIPrompt(c *gin.Context) {
+	var req updateErrorSignatureAIPromptRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiErrorMsg(c, "invalid request body")
+		return
+	}
+	prompt := strings.TrimSpace(req.Prompt)
+	if len(prompt) > maxErrorSignatureAIPromptLength {
+		common.ApiErrorMsg(c, fmt.Sprintf("prompt must not exceed %d characters", maxErrorSignatureAIPromptLength))
+		return
+	}
+	if err := model.UpdateOption(errorSignatureAIPromptOptionKey, prompt); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, aiPromptResponse{
+		Prompt:        getEffectiveAIPrompt(),
+		DefaultPrompt: defaultErrorSignatureAIPrompt,
+	})
 }

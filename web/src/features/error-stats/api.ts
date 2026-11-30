@@ -23,6 +23,7 @@ import type {
   AIGeneratedRule,
   ApiEnvelope,
   ErrorAlias,
+  ErrorSignatureAIPrompt,
   ErrorStatItem,
   ErrorStatsParams,
   SignatureRule,
@@ -116,5 +117,24 @@ export async function generateErrorSignatureRule(payload: {
     '/api/log/error-signature-rules/ai-generate',
     payload
   )
+  return res.data
+}
+
+// Fetch the AI generation prompt currently in effect plus the built-in
+// default. The prompt is persisted server-side and takes effect on the next
+// generation request.
+export async function getErrorSignatureAIPrompt(): Promise<
+  ApiEnvelope<ErrorSignatureAIPrompt>
+> {
+  const res = await api.get('/api/log/error-signature-rules/ai-prompt')
+  return res.data
+}
+
+export async function updateErrorSignatureAIPrompt(
+  prompt: string
+): Promise<ApiEnvelope<ErrorSignatureAIPrompt>> {
+  const res = await api.put('/api/log/error-signature-rules/ai-prompt', {
+    prompt,
+  })
   return res.data
 }
