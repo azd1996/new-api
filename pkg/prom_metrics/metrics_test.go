@@ -60,9 +60,9 @@ func TestRecordRelayUpstreamDelta(t *testing.T) {
 func TestRecordDrift(t *testing.T) {
 	Init()
 
-	// Two settled requests on the same model/group/channel, one of them a mismatch.
-	RecordDrift("claude-3-7-sonnet", "default", "7", false)
-	RecordDrift("claude-3-7-sonnet", "default", "7", true)
+	// Two settled requests on the same model/group/channel/api_key, one of them a mismatch.
+	RecordDrift("claude-3-7-sonnet", "default", "7", "api-key-004", false)
+	RecordDrift("claude-3-7-sonnet", "default", "7", "api-key-004", true)
 
 	counter := func(name string) float64 {
 		families, err := registry.Gather()
@@ -79,6 +79,7 @@ func TestRecordDrift(t *testing.T) {
 			assert.Equal(t, "claude-3-7-sonnet", labels["model"])
 			assert.Equal(t, "default", labels["group"])
 			assert.Equal(t, "7", labels["channel"])
+			assert.Equal(t, "api-key-004", labels["api_key"])
 			return mf.Metric[0].GetCounter().GetValue()
 		}
 		return 0
