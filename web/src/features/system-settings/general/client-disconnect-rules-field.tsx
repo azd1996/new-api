@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Plus, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -26,11 +26,70 @@ import { Label } from '@/components/ui/label'
 
 import type { ClientDisconnectRule } from '../types'
 
-function toRules(rows: ClientDisconnectRule[]): ClientDisconnectRule[] {
-  return rows.map((row) => ({
-    token_name: row.token_name.trim(),
-    model: row.model.trim(),
-  }))
+type ClientDisconnectListFieldProps<Row> = {
+  label: string
+  description: string
+  value: Row[]
+  onChange: (next: Row[]) => void
+  newRow: Row
+  addLabel: string
+  removeLabel: string
+  emptyLabel: string
+  renderInputs: (row: Row, index: number, descriptionId: string) => ReactNode
+}
+
+function ClientDisconnectListField<Row>(
+  props: ClientDisconnectListFieldProps<Row>
+) {
+  const labelId = useId()
+  const descriptionId = useId()
+
+  return (
+    <div className='space-y-2' role='group' aria-labelledby={labelId}>
+      <div className='space-y-0.5'>
+        <Label id={labelId} className='text-sm font-medium'>
+          {props.label}
+        </Label>
+        <p id={descriptionId} className='text-muted-foreground text-xs'>
+          {props.description}
+        </p>
+      </div>
+      {props.value.length === 0 ? (
+        <p className='text-muted-foreground text-xs'>{props.emptyLabel}</p>
+      ) : (
+        <div className='space-y-2'>
+          {props.value.map((row, index) => (
+            // Values may be empty or duplicated while editing this ordered list.
+            // eslint-disable-next-line react/no-array-index-key
+            <div key={index} className='flex items-start gap-2'>
+              {props.renderInputs(row, index, descriptionId)}
+              <Button
+                type='button'
+                variant='ghost'
+                size='icon'
+                className='h-9 w-9 shrink-0'
+                onClick={() =>
+                  props.onChange(props.value.filter((_, i) => i !== index))
+                }
+                aria-label={props.removeLabel}
+              >
+                <Trash2 className='h-4 w-4' aria-hidden='true' />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      <Button
+        type='button'
+        variant='outline'
+        size='sm'
+        onClick={() => props.onChange([...props.value, props.newRow])}
+      >
+        <Plus className='mr-1 h-3 w-3' aria-hidden='true' />
+        {props.addLabel}
+      </Button>
+    </div>
+  )
 }
 
 type ClientDisconnectRulesFieldProps = {
@@ -60,7 +119,10 @@ export function ClientDisconnectRulesField(
 
   const commit = (next: ClientDisconnectRule[]) => {
     setRows(next)
-    const rules = toRules(next)
+    const rules = next.map((row) => ({
+      token_name: row.token_name.trim(),
+      model: row.model.trim(),
+    }))
     lastEmittedRef.current = JSON.stringify(rules)
     props.onChange(rules)
   }
@@ -70,59 +132,86 @@ export function ClientDisconnectRulesField(
   }
 
   return (
-    <div className='space-y-2'>
-      <div className='space-y-0.5'>
-        <Label className='text-sm font-medium'>{props.label}</Label>
-        <p className='text-muted-foreground text-xs'>{props.description}</p>
-      </div>
-      {rows.length === 0 ? (
-        <p className='text-muted-foreground text-xs'>{t('No rules yet')}</p>
-      ) : (
-        <div className='space-y-2'>
-          {rows.map((row, index) => (
-            // Row identity is positional for this editable free-text list;
-            // content can be empty/duplicate mid-edit so index is the stable key.
-            // eslint-disable-next-line react/no-array-index-key
-            <div key={index} className='flex items-start gap-2'>
-              <Input
-                className='min-w-0 flex-1'
-                placeholder={t('API Key name (token name)')}
-                value={row.token_name}
-                onChange={(event) =>
-                  updateRow(index, { token_name: event.target.value })
-                }
-              />
-              <Input
-                className='min-w-0 flex-1'
-                placeholder={t('Model name (as requested by client)')}
-                value={row.model}
-                onChange={(event) =>
-                  updateRow(index, { model: event.target.value })
-                }
-              />
-              <Button
-                type='button'
-                variant='ghost'
-                size='icon'
-                className='h-9 w-9 shrink-0'
-                onClick={() => commit(rows.filter((_, i) => i !== index))}
-                aria-label={t('Delete')}
-              >
-                <Trash2 className='h-4 w-4' />
-              </Button>
-            </div>
-          ))}
-        </div>
+    <ClientDisconnectListField
+      label={props.label}
+      description={props.description}
+      value={rows}
+      onChange={commit}
+      newRow={{ token_name: '', model: '' }}
+      addLabel={t('Add Rule')}
+      removeLabel={t('Delete')}
+      emptyLabel={t('No rules yet')}
+      renderInputs={(row, index, descriptionId) => (
+        <>
+          <Input
+            className='min-w-0 flex-1'
+            placeholder={t('API Key name (token name)')}
+            aria-label={t('API Key name (token name)')}
+            aria-describedby={descriptionId}
+            value={row.token_name}
+            onChange={(event) =>
+              updateRow(index, { token_name: event.target.value })
+            }
+          />
+          <Input
+            className='min-w-0 flex-1'
+            placeholder={t('Model name or prefix (blank or * for all models)')}
+            aria-label={t('Model name or prefix (blank or * for all models)')}
+            aria-describedby={descriptionId}
+            value={row.model}
+            onChange={(event) =>
+              updateRow(index, { model: event.target.value })
+            }
+          />
+        </>
       )}
-      <Button
-        type='button'
-        variant='outline'
-        size='sm'
-        onClick={() => commit([...rows, { token_name: '', model: '' }])}
-      >
-        <Plus className='mr-1 h-3 w-3' />
-        {t('Add Rule')}
-      </Button>
-    </div>
+    />
+  )
+}
+
+type ClientDisconnectCustomerIdsFieldProps = {
+  label: string
+  description: string
+  value: string[]
+  onChange: (next: string[]) => void
+}
+
+export function ClientDisconnectCustomerIdsField(
+  props: ClientDisconnectCustomerIdsFieldProps
+) {
+  const { t } = useTranslation()
+
+  return (
+    <ClientDisconnectListField
+      label={props.label}
+      description={props.description}
+      value={props.value}
+      onChange={props.onChange}
+      newRow=''
+      addLabel={t('Add Customer ID')}
+      removeLabel={t('Remove Customer ID')}
+      emptyLabel={t('No customer IDs yet')}
+      renderInputs={(row, index, descriptionId) => (
+        <Input
+          className='min-w-0 flex-1'
+          placeholder={t('Customer ID')}
+          aria-label={t('Customer ID')}
+          aria-describedby={descriptionId}
+          value={row}
+          spellCheck={false}
+          autoCapitalize='none'
+          onChange={(event) =>
+            props.onChange(
+              props.value.map((id, i) =>
+                i === index ? event.target.value : id
+              )
+            )
+          }
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.preventDefault()
+          }}
+        />
+      )}
+    />
   )
 }

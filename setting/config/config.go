@@ -163,6 +163,11 @@ func configToMap(config any) (map[string]string, error) {
 
 // 辅助函数：从map更新配置对象
 func updateConfigFromMap(config any, configMap map[string]string) error {
+	// Settings with derived immutable state own validation and publication for
+	// both individual option updates and startup/database reloads.
+	if updater, ok := config.(interface{ UpdateFromMap(map[string]string) error }); ok {
+		return updater.UpdateFromMap(configMap)
+	}
 	val := reflect.ValueOf(config)
 	if val.Kind() != reflect.Pointer {
 		return nil

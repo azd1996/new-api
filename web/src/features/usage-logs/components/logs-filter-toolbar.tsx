@@ -57,8 +57,10 @@ interface LogsFilterToolbarProps<TData> {
   hasAdvancedActiveFilters?: boolean
   advancedFilterCount?: number
   searchLoading?: boolean
+  validationError?: ReactNode
   onReset: () => void
-  onSearch: () => void
+  // Returning false keeps the mobile drawer open for inline validation errors.
+  onSearch: () => void | boolean
   className?: string
 }
 
@@ -128,8 +130,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
   }
 
   const handleMobileSearch = () => {
-    props.onSearch()
-    setMobileFiltersOpen(false)
+    if (props.onSearch() !== false) setMobileFiltersOpen(false)
   }
 
   const advancedToggle = hasAdvancedFilters ? (
@@ -221,6 +222,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
               {props.stats}
             </div>
           )}
+          {props.validationError}
         </DataTableMobileFilterPanel>
 
         <DrawerContent className='max-h-[85dvh] p-0'>
@@ -297,6 +299,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
         </div>
       )}
 
+      {props.validationError}
       <div className='mt-2 flex flex-wrap items-center gap-2'>
         {props.stats}
         <div className='ms-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2'>

@@ -376,9 +376,9 @@ it('sorts sessions by total tokens when the column header is clicked', async () 
   await user.click(await screen.findByRole('menuitem', { name: 'Desc' }))
 
   await waitFor(() => {
-    const call = get.mock.calls.findLast(([url]) =>
-      String(url).startsWith('/api/log/sessions?')
-    )
+    const call = [...get.mock.calls]
+      .reverse()
+      .find(([url]) => String(url).startsWith('/api/log/sessions?'))
     expect(call).toBeDefined()
     const params = new URLSearchParams(String(call?.[0]).split('?')[1])
     expect(params.get('sort_by')).toBe('total_tokens')

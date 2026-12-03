@@ -940,11 +940,48 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	}
 }
 
+// MaxLogTokenFilterValue keeps range bounds exact when carried by browser numbers.
+const MaxLogTokenFilterValue int64 = 1<<53 - 1
+
+// LogTokenRange is an inclusive range. Nil bounds are unrestricted; zero is a
+// real bound, so [0, 0] selects logs recording no tokens in this direction.
+type LogTokenRange struct {
+	Min *int64
+	Max *int64
+}
+
+func (r LogTokenRange) Validate() error {
+	for _, bound := range []*int64{r.Min, r.Max} {
+		if bound != nil && (*bound < 0 || *bound > MaxLogTokenFilterValue) {
+			return common.NewMessage("Invalid token range filter")
+		}
+	}
+	if r.Min != nil && r.Max != nil && *r.Min > *r.Max {
+		return common.NewMessage("Invalid token range filter")
+	}
+	return nil
+}
+
+func (r LogTokenRange) apply(tx *gorm.DB, column string) (*gorm.DB, error) {
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
+	if r.Min != nil {
+		tx = tx.Where(column+" >= ?", *r.Min)
+	}
+	if r.Max != nil {
+		tx = tx.Where(column+" <= ?", *r.Max)
+	}
+	return tx, nil
+}
+
 // LogFilter is the usage-log search shared by the log list and the log export.
 // Username and Channel are administrator filters. ModelName/Username/TokenName/
 // Channel/Group each accept multiple values with an include/exclude operator; a
 // single include value reproduces the former scalar behavior.
 type LogFilter struct {
+	PromptTokens      LogTokenRange
+	CompletionTokens  LogTokenRange
 	Type              int
 	StartTimestamp    int64
 	EndTimestamp      int64
@@ -1002,6 +1039,12 @@ func (f LogFilter) HasIndexedIdentifier() bool {
 
 func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 	var err error
+	if tx, err = f.PromptTokens.apply(tx, "logs.prompt_tokens"); err != nil {
+		return nil, err
+	}
+	if tx, err = f.CompletionTokens.apply(tx, "logs.completion_tokens"); err != nil {
+		return nil, err
+	}
 	if f.Type != LogTypeUnknown {
 		tx = tx.Where("logs.type = ?", f.Type)
 	}
@@ -1256,51 +1299,65 @@ type Stat struct {
 	Tpm   int `json:"tpm"`
 }
 
-// SumUsedQuota optionally restricts both quota and recent consume rates to logs
-// carrying the request-key rename audit. An omitted or false flag preserves
-// the existing consume-only totals.
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName LogFieldFilter, username LogFieldFilter, tokenName LogFieldFilter, channel LogChannelFilter, group LogFieldFilter, requestKeyRenamed ...bool) (stat Stat, err error) {
+// SumUsedQuota preserves the historical consume-only totals and independent
+// last-60-second rate window. Token ranges restrict both queries; error-drill
+// filters and the requested log type do not change these billing statistics.
+func SumUsedQuota(filter LogFilter) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(sum(quota), 0) quota")
 
 	// 为rpm和tpm创建单独的查询
 	rpmTpmQuery := LOG_DB.Table("logs").Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
 
-	if len(requestKeyRenamed) > 0 && requestKeyRenamed[0] {
+	for _, tokenFilter := range []struct {
+		column      string
+		rangeFilter LogTokenRange
+	}{
+		{"logs.prompt_tokens", filter.PromptTokens},
+		{"logs.completion_tokens", filter.CompletionTokens},
+	} {
+		if tx, err = tokenFilter.rangeFilter.apply(tx, tokenFilter.column); err != nil {
+			return stat, err
+		}
+		if rpmTpmQuery, err = tokenFilter.rangeFilter.apply(rpmTpmQuery, tokenFilter.column); err != nil {
+			return stat, err
+		}
+	}
+	if filter.RequestKeyRenamed {
 		cond, pat := otherFieldPresentCondition("logs.other", "request_key_rename")
 		tx = tx.Where(cond, pat)
 		rpmTpmQuery = rpmTpmQuery.Where(cond, pat)
 	}
 
-	if tx, err = applyLogFieldFilter(tx, "username", username, true); err != nil {
+	if tx, err = applyLogFieldFilter(tx, "username", filter.Username, true); err != nil {
 		return stat, err
 	}
-	if rpmTpmQuery, err = applyLogFieldFilter(rpmTpmQuery, "username", username, true); err != nil {
+	if rpmTpmQuery, err = applyLogFieldFilter(rpmTpmQuery, "username", filter.Username, true); err != nil {
 		return stat, err
 	}
-	if tx, err = applyLogFieldFilter(tx, "token_name", tokenName, false); err != nil {
+	if tx, err = applyLogFieldFilter(tx, "token_name", filter.TokenName, false); err != nil {
 		return stat, err
 	}
-	if rpmTpmQuery, err = applyLogFieldFilter(rpmTpmQuery, "token_name", tokenName, false); err != nil {
+	if rpmTpmQuery, err = applyLogFieldFilter(rpmTpmQuery, "token_name", filter.TokenName, false); err != nil {
 		return stat, err
 	}
-	if startTimestamp != 0 {
-		tx = tx.Where("created_at >= ?", startTimestamp)
+	if filter.StartTimestamp != 0 {
+		tx = tx.Where("created_at >= ?", filter.StartTimestamp)
 	}
-	if endTimestamp != 0 {
-		tx = tx.Where("created_at <= ?", endTimestamp)
+	if filter.EndTimestamp != 0 {
+		tx = tx.Where("created_at <= ?", filter.EndTimestamp)
 	}
-	if tx, err = applyLogFieldFilter(tx, "model_name", modelName, true); err != nil {
+	if tx, err = applyLogFieldFilter(tx, "model_name", filter.ModelName, true); err != nil {
 		return stat, err
 	}
-	if rpmTpmQuery, err = applyLogFieldFilter(rpmTpmQuery, "model_name", modelName, true); err != nil {
+	if rpmTpmQuery, err = applyLogFieldFilter(rpmTpmQuery, "model_name", filter.ModelName, true); err != nil {
 		return stat, err
 	}
-	tx = applyLogChannelFilter(tx, "channel_id", channel)
-	rpmTpmQuery = applyLogChannelFilter(rpmTpmQuery, "channel_id", channel)
-	if tx, err = applyLogFieldFilter(tx, logGroupCol, group, false); err != nil {
+	tx = applyLogChannelFilter(tx, "channel_id", filter.Channel)
+	rpmTpmQuery = applyLogChannelFilter(rpmTpmQuery, "channel_id", filter.Channel)
+	if tx, err = applyLogFieldFilter(tx, logGroupCol, filter.Group, false); err != nil {
 		return stat, err
 	}
-	if rpmTpmQuery, err = applyLogFieldFilter(rpmTpmQuery, logGroupCol, group, false); err != nil {
+	if rpmTpmQuery, err = applyLogFieldFilter(rpmTpmQuery, logGroupCol, filter.Group, false); err != nil {
 		return stat, err
 	}
 

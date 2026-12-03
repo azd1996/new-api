@@ -247,9 +247,10 @@ func TestLogStatsRequestKeyRenamed(t *testing.T) {
 				tc.handler(c)
 			}, 1, common.RoleCommonUser, query+tc.flag)[0]
 			require.Equal(t, true, response["success"])
-			assert.Equal(t, map[string]any{
-				"quota": float64(tc.want.Quota), "rpm": float64(tc.want.Rpm), "tpm": float64(tc.want.Tpm),
-			}, response["data"])
+			data := response["data"].(map[string]any)
+			assert.EqualValues(t, tc.want.Quota, data["quota"])
+			assert.EqualValues(t, tc.want.Rpm, data["rpm"])
+			assert.EqualValues(t, tc.want.Tpm, data["tpm"])
 		})
 	}
 }
@@ -285,6 +286,167 @@ func TestAcquireLogExportLock(t *testing.T) {
 	}
 }
 
+func TestLogTokenRangeDatabaseMatrix(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previousMaster := common.IsMasterNode
+	common.IsMasterNode = true
+	t.Cleanup(func() { common.IsMasterNode = previousMaster })
+	for _, dialect := range []struct {
+		kind, env string
+		typ       common.DatabaseType
+	}{
+		{"sqlite", "", common.DatabaseTypeSQLite},
+		{"mysql", "AUDIT_MYSQL_DSN", common.DatabaseTypeMySQL},
+		{"postgres", "AUDIT_POSTGRES_DSN", common.DatabaseTypePostgreSQL},
+		{"clickhouse", "AUDIT_CLICKHOUSE_DSN", common.DatabaseTypeClickHouse},
+	} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip(dialect.env + " is not configured")
+			}
+			db, isolatedDSN := newAuditTestDatabase(t, dialect.kind, dsn)
+			mainDB, mainType := db, dialect.typ
+			if dialect.kind == "clickhouse" {
+				mainDB, _ = newAuditTestDatabase(t, "sqlite", "")
+				mainType = common.DatabaseTypeSQLite
+			}
+			useLogExportDatabases(t, mainDB, db, mainType, dialect.typ)
+			require.NoError(t, mainDB.AutoMigrate(&model.Channel{}))
+			if dialect.kind == "clickhouse" {
+				t.Setenv("LOG_SQL_DSN", isolatedDSN)
+				require.NoError(t, model.InitLogDB())
+			} else {
+				require.NoError(t, db.AutoMigrate(&model.Log{}))
+			}
+			versionSQL := "SELECT version()"
+			if dialect.kind == "sqlite" {
+				versionSQL = "SELECT sqlite_version()"
+			}
+			var version string
+			require.NoError(t, model.LOG_DB.Raw(versionSQL).Scan(&version).Error)
+			t.Logf("log database: %s %s", dialect.kind, version)
+			now := time.Now().Unix()
+			logs := []model.Log{
+				{UserId: 1, Username: "alice", Type: model.LogTypeConsume, CreatedAt: now - 10, RequestId: "zero", Quota: 1},
+				{UserId: 1, Username: "alice", Type: model.LogTypeConsume, CreatedAt: now - 9, RequestId: "low", PromptTokens: 10, Quota: 2},
+				{UserId: 1, Username: "alice", Type: model.LogTypeConsume, CreatedAt: now - 8, RequestId: "high", PromptTokens: 20, CompletionTokens: 5, Quota: 3},
+				{UserId: 1, Username: "alice", Type: model.LogTypeConsume, CreatedAt: now - 7, RequestId: "upper", PromptTokens: 30, CompletionTokens: 10, Quota: 4},
+				{UserId: 2, Username: "bob", Type: model.LogTypeConsume, CreatedAt: now - 6, RequestId: "other-user", PromptTokens: 15, Quota: 5},
+				{UserId: 1, Username: "alice", Type: model.LogTypeError, CreatedAt: now - 5, RequestId: "error", RetryTriggered: true},
+				{UserId: 1, Username: "alice", Type: model.LogTypeConsume, CreatedAt: now - 3600, RequestId: "old", PromptTokens: 10, Quota: 100},
+			}
+			for i := range logs {
+				logs[i].SessionID = logs[i].RequestId
+				if logs[i].RequestId == "old" {
+					logs[i].SessionID = "low"
+				}
+				require.NoError(t, model.LOG_DB.Create(&logs[i]).Error)
+			}
+			base := fmt.Sprintf("start_timestamp=%d&end_timestamp=%d&type=2", now-60, now+60)
+			for _, tc := range []struct {
+				name, filter string
+				ids          []any
+				quota, tpm   int
+			}{
+				{"absent", "", []any{"upper", "high", "low", "zero"}, 10, 75},
+				{"empty", "&prompt_tokens_min=&completion_tokens_max=", []any{"upper", "high", "low", "zero"}, 10, 75},
+				{"output zero", "&completion_tokens_min=0&completion_tokens_max=0", []any{"low", "zero"}, 3, 10},
+				{"input zero", "&prompt_tokens_min=0&prompt_tokens_max=0", []any{"zero"}, 1, 0},
+				{"lower only", "&completion_tokens_min=5", []any{"upper", "high"}, 7, 65},
+				{"upper only", "&completion_tokens_max=5", []any{"high", "low", "zero"}, 6, 35},
+				{"inclusive input", "&prompt_tokens_min=10&prompt_tokens_max=20", []any{"high", "low"}, 5, 35},
+				{"both ranges", "&prompt_tokens_min=10&prompt_tokens_max=20&completion_tokens_min=0&completion_tokens_max=0", []any{"low"}, 2, 10},
+				{"equal bounds", "&completion_tokens_min=5&completion_tokens_max=5", []any{"high"}, 3, 25},
+				{"no matches", "&prompt_tokens_min=31", []any{}, 0, 0},
+				{"safe integer", "&prompt_tokens_max=9007199254740991", []any{"upper", "high", "low", "zero"}, 10, 75},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					for _, admin := range []bool{false, true} {
+						listHandler, exportHandler, statHandler := GetUserLogs, ExportUserLogs, GetLogsSelfStat
+						query, role := base+tc.filter+"&username=bob", common.RoleCommonUser
+						if admin {
+							listHandler, exportHandler, statHandler = GetAllLogs, ExportAllLogs, GetLogsStat
+							query, role = base+tc.filter+"&username=alice", common.RoleAdminUser
+						}
+						listed := callLogHandler(t, listHandler, 1, role, query+"&page_size=1")[0]
+						require.Equal(t, true, listed["success"])
+						page := listed["data"].(map[string]any)
+						assert.EqualValues(t, len(tc.ids), page["total"])
+						if len(tc.ids) > 0 {
+							items := page["items"].([]any)
+							require.Len(t, items, 1)
+							assert.Equal(t, tc.ids[0], items[0].(map[string]any)["request_id"])
+						}
+						exported := callLogHandler(t, exportHandler, 1, role, query)
+						require.Equal(t, true, exported[len(exported)-1]["success"])
+						assert.Equal(t, tc.ids, exportedRequestIds(exported))
+						response := callLogHandler(t, func(c *gin.Context) {
+							c.Set("username", "alice")
+							statHandler(c)
+						}, 1, role, query)[0]
+						require.Equal(t, true, response["success"])
+						stat := response["data"].(map[string]any)
+						assert.EqualValues(t, tc.quota, stat["quota"])
+						assert.EqualValues(t, len(tc.ids), stat["rpm"])
+						assert.EqualValues(t, tc.tpm, stat["tpm"])
+						if admin {
+							assert.EqualValues(t, len(tc.ids), stat["consume"])
+							analysis := callLogHandler(t, GetLogsAnalysis, 1, role, query)[0]
+							require.Equal(t, true, analysis["success"])
+							assert.EqualValues(t, len(tc.ids), analysis["data"].(map[string]any)["scanned"])
+						}
+					}
+				})
+			}
+			if dialect.kind == "clickhouse" {
+				t.Run("sessions match request ranges rather than lifetime totals", func(t *testing.T) {
+					query := base + "&prompt_tokens_min=10&prompt_tokens_max=20&completion_tokens_max=0"
+					response := callLogHandler(t, GetUserLogSessions, 1, common.RoleCommonUser, query)[0]
+					require.Equal(t, true, response["success"])
+					data := response["data"].(map[string]any)
+					require.Equal(t, true, data["enabled"])
+					assert.EqualValues(t, 1, data["total"])
+					assert.EqualValues(t, 110, data["total_tokens_sum"])
+					assert.EqualValues(t, 10, data["range_total_tokens_sum"])
+				})
+			}
+			t.Run("zero output includes error logs when type is unrestricted", func(t *testing.T) {
+				query := fmt.Sprintf("start_timestamp=%d&completion_tokens_max=0", now-60)
+				listed := callLogHandler(t, GetUserLogs, 1, common.RoleCommonUser, query)[0]
+				require.Equal(t, true, listed["success"])
+				assert.EqualValues(t, 3, listed["data"].(map[string]any)["total"])
+			})
+		})
+	}
+}
+
+func TestLogTokenRangeInvalidQuery(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, query := range []string{
+		"prompt_tokens_min=-1", "completion_tokens_max=1.5", "prompt_tokens_min=abc",
+		"completion_tokens_max=9223372036854775808", "prompt_tokens_min=9007199254740992",
+		"prompt_tokens_min=20&prompt_tokens_max=10", "completion_tokens_min=1&completion_tokens_max=0",
+		"prompt_tokens_min=1e2", "completion_tokens_min=%2B1", "prompt_tokens_max=1&prompt_tokens_max=2",
+	} {
+		t.Run(query, func(t *testing.T) {
+			for _, handler := range []gin.HandlerFunc{GetAllLogs, GetUserLogs, ExportAllLogs, ExportUserLogs, GetLogsStat, GetLogsSelfStat, GetLogsAnalysis, GetLogSessions, GetUserLogSessions, GetCacheSkeletonSessionsAnalysis} {
+				recorder := httptest.NewRecorder()
+				ctx, _ := gin.CreateTestContext(recorder)
+				ctx.Request = httptest.NewRequest(http.MethodGet, "/api/log?"+query, nil)
+				ctx.Set("id", 1)
+				ctx.Set("role", common.RoleAdminUser)
+				handler(ctx)
+				assert.Equal(t, http.StatusBadRequest, recorder.Code)
+				var response map[string]any
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+				assert.Equal(t, false, response["success"])
+				assert.Equal(t, "Invalid token range filter", response["message_key"])
+			}
+		})
+	}
+}
+
 // The retry_rule keyword is admin-only and is kept whole: a description may
 // contain commas, which must not split it into several keywords.
 func TestLogFilterRetryRuleQuery(t *testing.T) {
@@ -292,7 +454,9 @@ func TestLogFilterRetryRuleQuery(t *testing.T) {
 	parse := func(query string, admin bool) model.LogFieldFilter {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodGet, "/api/log/?"+query, nil)
-		return logFilterFromQuery(c, admin).RetryRule
+		filter, err := logFilterFromQuery(c, admin)
+		require.NoError(t, err)
+		return filter.RetryRule
 	}
 
 	assert.Equal(t, model.LogFieldFilter{Values: []string{"case2 a,b"}}, parse("retry_rule=case2+a%2Cb", true))

@@ -678,10 +678,10 @@ func TestLogFilterRequestKeyRenamedDatabaseMatrix(t *testing.T) {
 
 					// The requested type is historically ignored, and the rate window
 					// stays independent of the historical quota interval.
-					stat, err := SumUsedQuota(LogTypeError, now-3700, now-3500, LogFieldFilter{}, tc.username, token, LogChannelFilter{}, LogFieldFilter{}, true)
+					stat, err := SumUsedQuota(LogFilter{Type: LogTypeError, StartTimestamp: now - 3700, EndTimestamp: now - 3500, Username: tc.username, TokenName: token, RequestKeyRenamed: true})
 					require.NoError(t, err)
 					assert.Equal(t, Stat{Quota: 10, Rpm: tc.rpm, Tpm: tc.tpm}, stat)
-					all, err := SumUsedQuota(LogTypeError, now-3700, now-3500, LogFieldFilter{}, tc.username, token, LogChannelFilter{}, LogFieldFilter{})
+					all, err := SumUsedQuota(LogFilter{Type: LogTypeError, StartTimestamp: now - 3700, EndTimestamp: now - 3500, Username: tc.username, TokenName: token})
 					require.NoError(t, err)
 					assert.Equal(t, Stat{Quota: 110, Rpm: tc.rpm + 1, Tpm: tc.tpm + 300}, all)
 				})

@@ -22,11 +22,17 @@ import z from 'zod'
 import { UsageLogs } from '@/features/usage-logs'
 import { logTypeSearchSchema } from '@/features/usage-logs/lib/log-type-search'
 import {
+  readTokenRangeSearch,
+  TOKEN_RANGE_PAIRS,
+  tokenRangeSearchFields,
+} from '@/features/usage-logs/lib/token-range'
+import {
   isUsageLogsSectionId,
   USAGE_LOGS_DEFAULT_SECTION,
 } from '@/features/usage-logs/section-registry'
 
 const usageLogsSearchSchema = z.object({
+  ...tokenRangeSearchFields,
   view: z.enum(['list', 'stats', 'sessions']).optional().catch('list'),
   page: z.number().optional().catch(1),
   pageSize: z.number().optional().catch(undefined),
@@ -70,12 +76,29 @@ const usageLogsSearchSchema = z.object({
 })
 
 export const Route = createFileRoute('/_authenticated/usage-logs/$section')({
-  beforeLoad: ({ params, search }) => {
+  beforeLoad: ({ params, search, location }) => {
     if (!isUsageLogsSectionId(params.section)) {
       throw redirect({
         to: '/usage-logs/$section',
         params: { section: USAGE_LOGS_DEFAULT_SECTION },
       })
+    }
+    if (params.section === 'common') {
+      const bounds = readTokenRangeSearch(location.searchStr)
+      const coercedBounds = TOKEN_RANGE_PAIRS.some((pair) =>
+        [pair.min, pair.max].some(
+          (field) =>
+            bounds[field] !== undefined && bounds[field] !== search[field]
+        )
+      )
+      if (coercedBounds) {
+        throw redirect({
+          to: '/usage-logs/$section',
+          params: { section: 'common' },
+          search: { ...search, ...bounds },
+          replace: true,
+        })
+      }
     }
     // type 仅 common 使用，非 common 时清掉 URL 里的 type
     const hasTypeSearch = Array.isArray(search?.type)

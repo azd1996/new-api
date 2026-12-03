@@ -37,6 +37,7 @@ import { Switch } from '@/components/ui/switch'
 import {
   SettingsForm,
   SettingsSwitchContent,
+  SettingsSwitchField,
   SettingsSwitchItem,
 } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
@@ -49,7 +50,10 @@ import type {
   GroupModelRule,
 } from '../types'
 import { ClaudeVolatileTailPatternsField } from './claude-volatile-tail-patterns-field'
-import { ClientDisconnectRulesField } from './client-disconnect-rules-field'
+import {
+  ClientDisconnectCustomerIdsField,
+  ClientDisconnectRulesField,
+} from './client-disconnect-rules-field'
 import { DebugScopeRulesField } from './debug-scope-rules-field'
 import { GroupModelRulesField } from './group-model-rules-field'
 
@@ -73,6 +77,8 @@ type SystemBehaviorSectionProps = {
     'retain_previous_breakpoint_setting.rules': GroupModelRule[]
     'prompt_cache_key_injection_setting.rules': GroupModelRule[]
     'claude_volatile_tail_pattern_setting.patterns': string[]
+    'client_disconnect_setting.abort_all'?: boolean
+    'client_disconnect_setting.customer_ids'?: string[]
     'client_disconnect_setting.rules': ClientDisconnectRule[]
     'debug_scope_setting.rules': DebugScopeRule[]
   }
@@ -121,6 +127,13 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
   const [volatileTailPatterns, setVolatileTailPatterns] = useState(
     props.defaultValues['claude_volatile_tail_pattern_setting.patterns']
   )
+  const [abortAllOnDisconnect, setAbortAllOnDisconnect] = useState(
+    props.defaultValues['client_disconnect_setting.abort_all'] ?? false
+  )
+  const [clientDisconnectCustomerIds, setClientDisconnectCustomerIds] =
+    useState(
+      props.defaultValues['client_disconnect_setting.customer_ids'] ?? []
+    )
   const [clientDisconnectRules, setClientDisconnectRules] = useState(
     props.defaultValues['client_disconnect_setting.rules']
   )
@@ -152,6 +165,12 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
     )
     setVolatileTailPatterns(
       props.defaultValues['claude_volatile_tail_pattern_setting.patterns']
+    )
+    setAbortAllOnDisconnect(
+      props.defaultValues['client_disconnect_setting.abort_all'] ?? false
+    )
+    setClientDisconnectCustomerIds(
+      props.defaultValues['client_disconnect_setting.customer_ids'] ?? []
     )
     setClientDisconnectRules(
       props.defaultValues['client_disconnect_setting.rules']
@@ -273,6 +292,33 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
       })
     }
 
+    if (
+      abortAllOnDisconnect !==
+      (props.defaultValues['client_disconnect_setting.abort_all'] ?? false)
+    ) {
+      updates.push({
+        key: 'client_disconnect_setting.abort_all',
+        value: abortAllOnDisconnect,
+      })
+    }
+
+    const clientDisconnectCustomerIdsSerialized = JSON.stringify([
+      ...new Set(
+        clientDisconnectCustomerIds.map((id) => id.trim()).filter(Boolean)
+      ),
+    ])
+    if (
+      clientDisconnectCustomerIdsSerialized !==
+      JSON.stringify(
+        props.defaultValues['client_disconnect_setting.customer_ids'] ?? []
+      )
+    ) {
+      updates.push({
+        key: 'client_disconnect_setting.customer_ids',
+        value: clientDisconnectCustomerIdsSerialized,
+      })
+    }
+
     const clientDisconnectSerialized = JSON.stringify(clientDisconnectRules)
     if (
       clientDisconnectSerialized !==
@@ -295,8 +341,12 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
       })
     }
 
-    for (const update of updates) {
-      await updateOption.mutateAsync(update)
+    try {
+      for (const update of updates) {
+        await updateOption.mutateAsync(update)
+      }
+    } catch {
+      // useUpdateOption reports the error; retain edits so saving can be retried.
     }
   }
 
@@ -432,10 +482,29 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
 
             <Separator />
 
+            <SettingsSwitchField
+              controlId='client-disconnect-abort-all'
+              checked={abortAllOnDisconnect}
+              onCheckedChange={setAbortAllOnDisconnect}
+              label={t('Abort Upstream on Client Disconnect Globally')}
+              description={t(
+                'Off by default. When enabled, abort all upstream streams on client disconnect, regardless of customer identity, API key or model. When disabled, match the customer ID allowlist OR the API key + model rules below without deleting either. Aborting may prevent receiving the final usage frame.'
+              )}
+            />
+
+            <ClientDisconnectCustomerIdsField
+              label={t('Abort Upstream on Client Disconnect (Customer IDs)')}
+              description={t(
+                'Empty by default. Add a row for each customer ID; matching is exact and case-sensitive, with no wildcards. Saving trims whitespace, removes empty rows and duplicates. When global abort is enabled, all requests abort on client disconnect. Otherwise, a matching customer ID OR an API key + model rule aborts the upstream stream. A missing customer identity does not match this list. Leaving the list empty disables only customer ID matching and preserves the other settings.'
+              )}
+              value={clientDisconnectCustomerIds}
+              onChange={setClientDisconnectCustomerIds}
+            />
+
             <ClientDisconnectRulesField
               label={t('Abort Upstream on Client Disconnect (API Key + Model)')}
               description={t(
-                'Abort the upstream stream when the client disconnects, only for the listed API key (token name) + model pairs. Both fields are required per rule; add multiple rows to cover more scopes. Leave empty to keep the upstream alive and bill the final usage frame.'
+                'With the global switch off, abort upstream streams on client disconnect when a customer ID OR an API key + model rule matches. API key (token name) is required in each rule and matches exactly. The client-requested model may be blank or * for all models, an exact name, or a prefix ending in *. With neither a matching customer ID nor a matching rule, keep the upstream alive and bill the final usage frame.'
               )}
               value={clientDisconnectRules}
               onChange={setClientDisconnectRules}

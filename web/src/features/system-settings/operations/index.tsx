@@ -40,6 +40,8 @@ const defaultOperationsSettings: OperationsSettings = {
   'retain_previous_breakpoint_setting.rules': [],
   'prompt_cache_key_injection_setting.rules': [],
   'claude_volatile_tail_pattern_setting.patterns': [],
+  'client_disconnect_setting.abort_all': false,
+  'client_disconnect_setting.customer_ids': [],
   'client_disconnect_setting.rules': [],
   'debug_scope_setting.rules': [],
   'error_alert_setting.enabled': false,

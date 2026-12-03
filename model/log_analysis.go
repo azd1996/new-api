@@ -618,6 +618,8 @@ func coreFilterForSuccess(filter LogFilter) LogFilter {
 		NodeName:            filter.NodeName,
 		DownstreamTraceTag:  filter.DownstreamTraceTag,
 		RequestKeyRenamed:   filter.RequestKeyRenamed,
+		PromptTokens:        filter.PromptTokens,
+		CompletionTokens:    filter.CompletionTokens,
 	}
 }
 

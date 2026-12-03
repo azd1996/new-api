@@ -51,6 +51,10 @@ export type LogFilterOperator = 'include' | 'exclude'
  * Common logs specific filters
  */
 export interface CommonLogFilters extends CommonFilters {
+  promptTokensMin?: string
+  promptTokensMax?: string
+  completionTokensMin?: string
+  completionTokensMax?: string
   model?: string
   modelOp?: LogFilterOperator
   token?: string
@@ -541,7 +545,14 @@ export interface TaskArtifactsResponse {
 // Common Log Types
 // ============================================================================
 
-export interface GetLogsParams {
+export interface TokenRangeParams {
+  prompt_tokens_min?: number
+  prompt_tokens_max?: number
+  completion_tokens_min?: number
+  completion_tokens_max?: number
+}
+
+export interface GetLogsParams extends TokenRangeParams {
   p?: number
   page_size?: number
   type?: number
@@ -594,7 +605,7 @@ export interface GetLogsResponse {
   }
 }
 
-export interface GetLogStatsParams {
+export interface GetLogStatsParams extends TokenRangeParams {
   type?: number
   username?: string
   username_op?: LogFilterOperator

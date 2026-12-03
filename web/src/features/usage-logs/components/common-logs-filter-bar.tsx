@@ -20,12 +20,20 @@ import { useQueryClient, useIsFetching, useQuery } from '@tanstack/react-query'
 import { useNavigate, getRouteApi } from '@tanstack/react-router'
 import type { Table } from '@tanstack/react-table'
 import { Eye, EyeOff } from 'lucide-react'
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { MultiSelect } from '@/components/multi-select'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from '@/components/ui/field'
 import {
   Select,
   SelectContent,
@@ -47,8 +55,13 @@ import { getUserGroups } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { getLogNodes } from '../api'
-import { LOG_TYPE_ALL_VALUE, LOG_TYPE_FILTERS, SESSION_ID_SOURCE_OPTIONS } from '../constants'
+import {
+  LOG_TYPE_ALL_VALUE,
+  LOG_TYPE_FILTERS,
+  SESSION_ID_SOURCE_OPTIONS,
+} from '../constants'
 import { buildSearchParams } from '../lib/filter'
+import { TOKEN_RANGE_PAIRS, tokenRangeSchema } from '../lib/token-range'
 import { getDefaultTimeRange } from '../lib/utils'
 import type { CommonLogFilters, LogFilterOperator } from '../types'
 import { CommonLogsStats } from './common-logs-stats'
@@ -165,6 +178,10 @@ function buildSearchSourceKey(values: {
   errorKeyword?: unknown
   errorSignatureHash?: unknown
   errorSignature?: unknown
+  promptTokensMin?: unknown
+  promptTokensMax?: unknown
+  completionTokensMin?: unknown
+  completionTokensMax?: unknown
   type?: unknown
 }) {
   return [
@@ -198,6 +215,10 @@ function buildSearchSourceKey(values: {
     values.errorKeyword,
     values.errorSignatureHash,
     values.errorSignature,
+    values.promptTokensMin,
+    values.promptTokensMax,
+    values.completionTokensMin,
+    values.completionTokensMax,
     Array.isArray(values.type) ? values.type.join(',') : values.type,
   ]
     .map((value) => String(value ?? ''))
@@ -214,6 +235,7 @@ export function CommonLogsFilterBar<TData>(
 ) {
   const { t } = useTranslation()
   const isMobile = useMediaQuery('(max-width: 640px)')
+  const tokenRangeId = useId()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const searchParams = route.useSearch()
@@ -318,6 +340,10 @@ export function CommonLogsFilterBar<TData>(
       errorSignatureHash: searchParams.errorSignatureHash,
       errorSignature: searchParams.errorSignature,
       type: searchParams.type,
+      promptTokensMin: searchParams.promptTokensMin,
+      promptTokensMax: searchParams.promptTokensMax,
+      completionTokensMin: searchParams.completionTokensMin,
+      completionTokensMax: searchParams.completionTokensMax,
     }
     const filters: CommonLogFilters = {
       startTime: searchParams.startTime
@@ -352,6 +378,22 @@ export function CommonLogsFilterBar<TData>(
       errorKeyword: searchParams.errorKeyword || undefined,
       errorSignatureHash: searchParams.errorSignatureHash || undefined,
       errorSignature: searchParams.errorSignature || undefined,
+      promptTokensMin:
+        searchParams.promptTokensMin === undefined
+          ? undefined
+          : String(searchParams.promptTokensMin),
+      promptTokensMax:
+        searchParams.promptTokensMax === undefined
+          ? undefined
+          : String(searchParams.promptTokensMax),
+      completionTokensMin:
+        searchParams.completionTokensMin === undefined
+          ? undefined
+          : String(searchParams.completionTokensMin),
+      completionTokensMax:
+        searchParams.completionTokensMax === undefined
+          ? undefined
+          : String(searchParams.completionTokensMax),
     }
     return {
       sourceKey: buildSearchSourceKey(sourceValues),
@@ -390,12 +432,21 @@ export function CommonLogsFilterBar<TData>(
     searchParams.errorSignatureHash,
     searchParams.errorSignature,
     searchParams.type,
+    searchParams.promptTokensMin,
+    searchParams.promptTokensMax,
+    searchParams.completionTokensMin,
+    searchParams.completionTokensMax,
   ])
   const [draft, setDraft] = useState<CommonLogDraft>(() => searchState)
   const activeDraft =
     draft.sourceKey === searchState.sourceKey ? draft : searchState
   const filters = activeDraft.filters
   const logType = activeDraft.logType
+  const tokenRangeValidation = tokenRangeSchema.safeParse(filters)
+  const tokenRangeErrors = tokenRangeValidation.error?.flatten().fieldErrors
+  const tokenRangeFilterCount = TOKEN_RANGE_PAIRS.filter((pair) =>
+    Boolean(filters[pair.min] || filters[pair.max])
+  ).length
 
   const handleChange = useCallback(
     (
@@ -417,6 +468,7 @@ export function CommonLogsFilterBar<TData>(
 
   const handleApply = useCallback(
     (nextFilters: CommonLogFilters = filters) => {
+      if (!tokenRangeSchema.safeParse(nextFilters).success) return false
       const filterParams = buildSearchParams(nextFilters, 'common')
       navigate({
         to: '/usage-logs/$section',
@@ -429,6 +481,7 @@ export function CommonLogsFilterBar<TData>(
       })
       queryClient.invalidateQueries({ queryKey: ['logs'] })
       queryClient.invalidateQueries({ queryKey: ['usage-logs-stats'] })
+      return true
     },
     [filters, logType, navigate, queryClient]
   )
@@ -467,6 +520,7 @@ export function CommonLogsFilterBar<TData>(
   )
 
   const hasExpandedFilters =
+    tokenRangeFilterCount > 0 ||
     !!filters.token ||
     !!filters.username ||
     !!filters.channel ||
@@ -489,25 +543,26 @@ export function CommonLogsFilterBar<TData>(
   const hasAdditionalFilters =
     !!filters.model || !!filters.group || hasTypeFilter || hasExpandedFilters
 
-  const expandedFilterCount = [
-    filters.token,
-    isAdmin ? filters.username : undefined,
-    isAdmin ? filters.channel : undefined,
-    filters.requestId,
-    filters.upstreamRequestId,
-    filters.sessionId,
-    isAdmin ? filters.downstreamRequestId : undefined,
-    isAdmin ? filters.downstreamTraceTag : undefined,
-    isAdmin ? filters.customerName : undefined,
-    isAdmin ? filters.customerId : undefined,
-    isAdmin ? filters.node : undefined,
-    isAdmin ? filters.sessionIdSource : undefined,
-    isAdmin ? filters.retryTriggered : undefined,
-    isAdmin ? filters.retryRule : undefined,
-    filters.statusCode,
-    filters.errorKeyword,
-    isAdmin ? filters.errorSignatureHash : undefined,
-  ].filter(Boolean).length
+  const expandedFilterCount =
+    [
+      filters.token,
+      isAdmin ? filters.username : undefined,
+      isAdmin ? filters.channel : undefined,
+      filters.requestId,
+      filters.upstreamRequestId,
+      filters.sessionId,
+      isAdmin ? filters.downstreamRequestId : undefined,
+      isAdmin ? filters.downstreamTraceTag : undefined,
+      isAdmin ? filters.customerName : undefined,
+      isAdmin ? filters.customerId : undefined,
+      isAdmin ? filters.node : undefined,
+      isAdmin ? filters.sessionIdSource : undefined,
+      isAdmin ? filters.retryTriggered : undefined,
+      isAdmin ? filters.retryRule : undefined,
+      filters.statusCode,
+      filters.errorKeyword,
+      isAdmin ? filters.errorSignatureHash : undefined,
+    ].filter(Boolean).length + tokenRangeFilterCount
   const logTypeItems = useMemo(
     () =>
       LOG_TYPE_FILTERS.map((type) => ({
@@ -687,6 +742,70 @@ export function CommonLogsFilterBar<TData>(
   const advancedFilters = (
     <>
       <LogsFilterRow>
+        {TOKEN_RANGE_PAIRS.map((pair) => {
+          const label =
+            pair.min === 'promptTokensMin'
+              ? t('Input Tokens')
+              : t('Output Tokens')
+          const error =
+            tokenRangeErrors?.[pair.min]?.[0] ??
+            tokenRangeErrors?.[pair.max]?.[0]
+          const errorId = `${tokenRangeId}-${pair.min}-error`
+          return (
+            <LogsFilterField key={pair.min} wide>
+              <FieldSet className='gap-1'>
+                <FieldLegend variant='label' className='mb-0'>
+                  {label}
+                </FieldLegend>
+                <FieldGroup className='grid grid-cols-2 gap-2'>
+                  {[pair.min, pair.max].map((field) => {
+                    const boundLabel = field === pair.min ? t('Min') : t('Max')
+                    const invalid = Boolean(tokenRangeErrors?.[field]?.length)
+                    const inputId = `${tokenRangeId}-${field}`
+                    return (
+                      <Field
+                        key={field}
+                        data-invalid={invalid}
+                        className='min-w-0 gap-1'
+                      >
+                        <FieldLabel
+                          htmlFor={inputId}
+                          className='sr-only'
+                        >{`${label} ${boundLabel}`}</FieldLabel>
+                        <LogsFilterInput
+                          id={inputId}
+                          inputMode='numeric'
+                          placeholder={boundLabel}
+                          value={filters[field] ?? ''}
+                          onChange={(e) => handleChange(field, e.target.value)}
+                          onKeyDown={handleKeyDown}
+                          aria-invalid={invalid}
+                          aria-describedby={invalid ? errorId : undefined}
+                        />
+                      </Field>
+                    )
+                  })}
+                </FieldGroup>
+                {error && (
+                  <FieldError id={errorId}>
+                    {error === 'Minimum tokens must not exceed maximum tokens.'
+                      ? t('Minimum tokens must not exceed maximum tokens.')
+                      : t(
+                          'Token bounds must be decimal integers from 0 to 9007199254740991.'
+                        )}
+                  </FieldError>
+                )}
+              </FieldSet>
+            </LogsFilterField>
+          )
+        })}
+        <p className='text-muted-foreground col-span-full text-xs'>
+          {t(
+            'Token ranges are inclusive. Leave a bound blank for no limit. Input and output ranges both apply.'
+          )}
+        </p>
+      </LogsFilterRow>
+      <LogsFilterRow>
         <LogsFilterField>
           <div className='flex min-w-0 gap-1'>
             <MultiSelect
@@ -789,10 +908,7 @@ export function CommonLogsFilterBar<TData>(
                 options={sessionIdSourceOptions}
                 selected={getFilterValues(filters.sessionIdSource)}
                 onChange={(values) =>
-                  handleChange(
-                    'sessionIdSource',
-                    serializeFilterValues(values)
-                  )
+                  handleChange('sessionIdSource', serializeFilterValues(values))
                 }
                 placeholder={t('Session ID Source')}
                 emptyText={t('No option found.')}
@@ -988,6 +1104,11 @@ export function CommonLogsFilterBar<TData>(
       hasAdvancedActiveFilters={hasExpandedFilters}
       advancedFilterCount={expandedFilterCount}
       hasActiveFilters={hasAdditionalFilters}
+      validationError={
+        !tokenRangeValidation.success ? (
+          <FieldError>{t('Invalid token range filter')}</FieldError>
+        ) : undefined
+      }
       onSearch={() => handleApply()}
       searchLoading={fetchingLogs > 0}
       onReset={handleReset}

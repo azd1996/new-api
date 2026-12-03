@@ -480,6 +480,8 @@ export type OperationsSettings = {
   'retain_previous_breakpoint_setting.rules': GroupModelRule[]
   'prompt_cache_key_injection_setting.rules': GroupModelRule[]
   'claude_volatile_tail_pattern_setting.patterns': string[]
+  'client_disconnect_setting.abort_all': boolean
+  'client_disconnect_setting.customer_ids': string[]
   'client_disconnect_setting.rules': ClientDisconnectRule[]
   'debug_scope_setting.rules': DebugScopeRule[]
   'error_alert_setting.enabled': boolean

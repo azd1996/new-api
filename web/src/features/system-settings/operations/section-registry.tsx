@@ -57,6 +57,10 @@ const OPERATIONS_SECTIONS = [
             settings['prompt_cache_key_injection_setting.rules'],
           'claude_volatile_tail_pattern_setting.patterns':
             settings['claude_volatile_tail_pattern_setting.patterns'],
+          'client_disconnect_setting.abort_all':
+            settings['client_disconnect_setting.abort_all'] ?? false,
+          'client_disconnect_setting.customer_ids':
+            settings['client_disconnect_setting.customer_ids'] ?? [],
           'client_disconnect_setting.rules':
             settings['client_disconnect_setting.rules'],
           'debug_scope_setting.rules': settings['debug_scope_setting.rules'],

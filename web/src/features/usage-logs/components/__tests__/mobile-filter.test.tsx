@@ -170,6 +170,38 @@ it('applies mobile drawer filters only when Search is pressed', async () => {
   )
 })
 
+it('keeps invalid token ranges in the mobile drawer until corrected and applies zero only on Search', async () => {
+  const router = await renderMobileFilter()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Filter' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Filter' })
+  const min = within(dialog).getByLabelText('Input Tokens Min')
+  const max = within(dialog).getByLabelText('Input Tokens Max')
+  await user.type(min, '1')
+  await user.type(max, '0')
+  expect(router.state.location.search).not.toHaveProperty('promptTokensMin')
+  await user.click(within(dialog).getByRole('button', { name: 'Search' }))
+  expect(dialog).toBeVisible()
+  expect(max).toHaveAttribute('aria-invalid', 'true')
+  expect(
+    within(dialog).getByText('Minimum tokens must not exceed maximum tokens.')
+  ).toBeVisible()
+  await user.clear(min)
+  await user.type(min, '0')
+  await user.click(within(dialog).getByRole('button', { name: 'Search' }))
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      promptTokensMin: '0',
+      promptTokensMax: '0',
+    })
+  )
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'Filter' })
+    ).not.toBeInTheDocument()
+  )
+})
+
 it('keeps all quick actions visible without opening a menu', async () => {
   await renderMobileFilter()
   const user = userEvent.setup()
