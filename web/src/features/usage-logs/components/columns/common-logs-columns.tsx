@@ -138,6 +138,15 @@ function buildDetailSegments(
   if (usageCheck?.unreported?.length) {
     adminSegments.push({ text: t('Input usage not reported'), danger: true })
   }
+  // A locally estimated input is a billing anomaly and stays in danger
+  // styling; an estimated output on top of upstream input is only noted.
+  const usageEstimate = isAdmin ? other?.admin_info?.usage_estimate : undefined
+  if (usageEstimate?.input_estimated) {
+    adminSegments.push({ text: t('Input tokens estimated'), danger: true })
+  }
+  if (usageEstimate?.output_estimated) {
+    adminSegments.push({ text: t('Output tokens estimated') })
+  }
   const retryOverride = other?.admin_info?.retry_override
   if (isAdmin && log.type === 5 && retryOverride) {
     segments.push({ text: t('Retry override matched'), danger: true })

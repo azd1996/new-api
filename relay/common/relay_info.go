@@ -125,6 +125,7 @@ type RelayInfo struct {
 	OriginModelName        string
 	ResponseModel          *ResponseModel
 	StreamUsageCheck       *StreamUsageCheck
+	StreamUsageEstimate    *StreamUsageEstimate
 
 	// BillingModelName is the pricing identity for this request. It is kept
 	// separate from OriginModelName and UpstreamModelName so virtual pricing

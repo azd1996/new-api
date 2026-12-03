@@ -317,6 +317,7 @@ func HandleStreamFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, clau
 	// was streamed, so a refusal before any output keeps its zeros.
 	missingInputUsage := buildOpenAIStyleUsageFromClaudeUsage(claudeInfo.Usage).PromptTokens == 0
 	missingOutputUsage := claudeInfo.Usage.CompletionTokens == 0 && claudeInfo.ResponseText.Len() > 0
+	info.StreamUsageEstimate = nil
 	if missingInputUsage || missingOutputUsage || !claudeInfo.Done {
 		if common.DebugEnabled {
 			common.SysLog(common.LogText("claude response usage is not complete, maybe upstream error"))
@@ -326,14 +327,23 @@ func HandleStreamFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, clau
 		// Each tool_use block costs about 40 output tokens beyond its name and JSON
 		// input (measured on Claude Haiku 4.5 and Sonnet 5 agent turns).
 		fallback.CompletionTokens += claudeInfo.ToolUseCount * 40
+		estimate := &relaycommon.StreamUsageEstimate{}
 		if missingOutputUsage ||
 			(!claudeInfo.Done && fallback.CompletionTokens > claudeInfo.Usage.CompletionTokens) {
+			estimate.Output = true
+			estimate.UpstreamOutputTokens = claudeInfo.Usage.CompletionTokens
+			estimate.OutputTokens = fallback.CompletionTokens
 			claudeInfo.Usage.CompletionTokens = fallback.CompletionTokens
 		}
 		if missingInputUsage {
+			estimate.Input = true
+			estimate.InputTokens = fallback.PromptTokens
 			claudeInfo.Usage.PromptTokens = fallback.PromptTokens
 		}
 		claudeInfo.Usage.TotalTokens = claudeInfo.Usage.PromptTokens + claudeInfo.Usage.CompletionTokens
+		if estimate.Estimated() {
+			info.StreamUsageEstimate = estimate
+		}
 	}
 	if claudeInfo.Usage != nil {
 		claudeInfo.Usage.UsageSemantic = "anthropic"

@@ -28,14 +28,19 @@ func commonPointer[T any](value T) *T {
 func TestClaudeStreamFinalUsageEstimatesOnlyUncountedUsage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {
-		name, startUsage, deltaUsage, stopReason string // no deltaUsage: the stream broke before message_delta
+		// no startUsage: the stream broke before message_start
+		// no deltaUsage: the stream broke before message_delta
+		name, startUsage, deltaUsage, stopReason string
 		streamText                               bool
 		wantInput, wantOutput                    int
 		wantLocalCount                           bool
+		wantInputEstimated, wantOutputEstimated  bool
 	}{
 		{name: "cache-only refusal keeps zeros", startUsage: `{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":20000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":20000}}`, deltaUsage: `{"output_tokens":0}`, stopReason: "refusal"},
-		{name: "broken stream keeps cache-only input", startUsage: `{"input_tokens":0,"output_tokens":1,"cache_read_input_tokens":50000}`, streamText: true, wantOutput: 2, wantLocalCount: true},
-		{name: "zeros after streamed text are estimated", startUsage: `{"input_tokens":0,"output_tokens":0}`, deltaUsage: `{"output_tokens":0}`, stopReason: "end_turn", streamText: true, wantInput: 1200, wantOutput: 2, wantLocalCount: true},
+		{name: "broken stream keeps cache-only input", startUsage: `{"input_tokens":0,"output_tokens":1,"cache_read_input_tokens":50000}`, streamText: true, wantOutput: 2, wantLocalCount: true, wantOutputEstimated: true},
+		{name: "broken stream keeps reported input", startUsage: `{"input_tokens":1000,"output_tokens":1}`, streamText: true, wantInput: 1000, wantOutput: 2, wantLocalCount: true, wantOutputEstimated: true},
+		{name: "stream broken before message_start estimates input", wantInput: 1200, wantLocalCount: true, wantInputEstimated: true},
+		{name: "zeros after streamed text are estimated", startUsage: `{"input_tokens":0,"output_tokens":0}`, deltaUsage: `{"output_tokens":0}`, stopReason: "end_turn", streamText: true, wantInput: 1200, wantOutput: 2, wantLocalCount: true, wantInputEstimated: true, wantOutputEstimated: true},
 		{name: "zero delta input keeps start input", startUsage: `{"input_tokens":1000,"output_tokens":1}`, deltaUsage: `{"input_tokens":0,"output_tokens":50}`, stopReason: "end_turn", streamText: true, wantInput: 1000, wantOutput: 50},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,8 +49,10 @@ func TestClaudeStreamFinalUsageEstimatesOnlyUncountedUsage(t *testing.T) {
 			info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatClaude, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "claude-opus-4-8"}}
 			info.SetEstimatePromptTokens(1200)
 			state := &ClaudeResponseInfo{Usage: &dto.Usage{}}
-			start := fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_1","model":"claude-opus-4-8","usage":%s}}`, tc.startUsage)
-			require.Nil(t, HandleStreamResponseData(c, info, state, start))
+			if tc.startUsage != "" {
+				start := fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_1","model":"claude-opus-4-8","usage":%s}}`, tc.startUsage)
+				require.Nil(t, HandleStreamResponseData(c, info, state, start))
+			}
 			if tc.streamText {
 				require.Nil(t, HandleStreamResponseData(c, info, state, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}`))
 			}
@@ -62,6 +69,36 @@ func TestClaudeStreamFinalUsageEstimatesOnlyUncountedUsage(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, tc.wantInput, canonical.PromptTokens, "settlement must bill the same input")
 			assert.Equal(t, tc.wantOutput, canonical.CompletionTokens)
+
+			var stored struct {
+				AdminInfo struct {
+					UsageEstimate *struct {
+						InputEstimated       bool `json:"input_estimated"`
+						InputTokens          int  `json:"input_tokens"`
+						OutputEstimated      bool `json:"output_estimated"`
+						OutputTokens         int  `json:"output_tokens"`
+						UpstreamOutputTokens int  `json:"upstream_output_tokens"`
+					} `json:"usage_estimate"`
+				} `json:"admin_info"`
+			}
+			other := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 0, 0, 1)
+			require.NoError(t, common.UnmarshalJsonStr(other.JSONString(), &stored))
+			if !tc.wantInputEstimated && !tc.wantOutputEstimated {
+				assert.Nil(t, stored.AdminInfo.UsageEstimate, "fully reported usage must not be marked")
+				return
+			}
+			require.NotNil(t, stored.AdminInfo.UsageEstimate)
+			estimate := stored.AdminInfo.UsageEstimate
+			assert.Equal(t, tc.wantInputEstimated, estimate.InputEstimated)
+			assert.Equal(t, tc.wantOutputEstimated, estimate.OutputEstimated)
+			if tc.wantInputEstimated {
+				assert.Equal(t, tc.wantInput, estimate.InputTokens)
+			} else {
+				assert.Zero(t, estimate.InputTokens, "reported input must not be logged as an estimate")
+			}
+			if tc.wantOutputEstimated {
+				assert.Equal(t, tc.wantOutput, estimate.OutputTokens)
+			}
 		})
 	}
 }

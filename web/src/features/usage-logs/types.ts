@@ -195,6 +195,18 @@ export interface LogOtherData {
       tampered?: UsageCheckField[] | null
       unreported?: UsageCheckField[] | null
     }
+    // Claude stream usage estimate marker: the gateway billed locally counted
+    // tokens for a side the upstream did not report. input_estimated means the
+    // stream never reported input usage (e.g. the client left before
+    // message_start); output_estimated means the upstream input was billed but
+    // the output count was estimated. Admin-only (nested under admin_info).
+    usage_estimate?: {
+      input_estimated?: boolean
+      input_tokens?: number
+      output_estimated?: boolean
+      output_tokens?: number
+      upstream_output_tokens?: number
+    }
     // Reject / intercept reason (admin only)
     reject_reason?: string
     // Timing the upstream itself reported (AWS Bedrock invocationMetrics),
