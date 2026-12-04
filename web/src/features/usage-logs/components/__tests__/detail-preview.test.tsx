@@ -402,6 +402,48 @@ test.each([true, false])(
 )
 
 test.each([true, false])(
+  'an estimated input is flagged apart from an estimated output for admin=%s',
+  async (isAdmin) => {
+    const preview = renderPreview(
+      {
+        model_price: 0.25,
+        admin_info: {
+          usage_estimate: { input_estimated: true, input_tokens: 1200 },
+        },
+      },
+      isAdmin
+    )
+    if (!isAdmin) {
+      expect(preview.textContent).toBe('Per-call · $0.25')
+      return
+    }
+    expect(preview.textContent).toBe('Input tokens estimated+1')
+    fireEvent.click(preview)
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('1200')).toBeVisible()
+    expect(dialog.queryByText('Output tokens estimated')).not.toBeInTheDocument()
+  }
+)
+
+test('an estimated output alone does not carry the input marker', async () => {
+  const preview = renderPreview({
+    model_price: 0.25,
+    admin_info: {
+      usage_estimate: {
+        output_estimated: true,
+        output_tokens: 80,
+        upstream_output_tokens: 1,
+      },
+    },
+  })
+  expect(preview.textContent).toBe('Output tokens estimated+1')
+  fireEvent.click(preview)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText('1 → 80')).toBeVisible()
+  expect(dialog.queryByText('Input tokens estimated')).not.toBeInTheDocument()
+})
+
+test.each([true, false])(
   'plugin information in the opened dialog respects admin=%s',
   async (isAdmin) => {
     const preview = renderPreview(

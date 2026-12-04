@@ -157,6 +157,7 @@ func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, m
 	AppendRelayLogAdminInfo(ctx, relayInfo, other)
 	AppendResponseModelLogInfo(relayInfo, other)
 	appendStreamUsageCheck(relayInfo, other)
+	appendStreamUsageEstimate(relayInfo, other)
 	appendRequestPath(ctx, relayInfo, other)
 	appendRequestConversionChain(relayInfo, other)
 	appendFinalRequestFormat(relayInfo, other)
@@ -198,6 +199,29 @@ func appendStreamUsageCheck(relayInfo *relaycommon.RelayInfo, other *model.LogOt
 		"tampered":   tampered,
 		"unreported": unreported,
 	})
+}
+
+// appendStreamUsageEstimate marks a consume log whose Claude stream usage was
+// partly estimated by the gateway. input_estimated and output_estimated are
+// separate markers: input_estimated means the stream never reported input
+// usage and the pre-counted prompt tokens were billed; output_estimated means
+// the upstream input was used but the output count was estimated. Admin only.
+func appendStreamUsageEstimate(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {
+	if relayInfo == nil || other == nil || !relayInfo.StreamUsageEstimate.Estimated() {
+		return
+	}
+	estimate := relayInfo.StreamUsageEstimate
+	detail := map[string]any{}
+	if estimate.Input {
+		detail["input_estimated"] = true
+		detail["input_tokens"] = estimate.InputTokens
+	}
+	if estimate.Output {
+		detail["output_estimated"] = true
+		detail["output_tokens"] = estimate.OutputTokens
+		detail["upstream_output_tokens"] = estimate.UpstreamOutputTokens
+	}
+	other.SetAdmin("usage_estimate", detail)
 }
 
 func appendParamOverrideInfo(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {

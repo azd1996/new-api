@@ -63,8 +63,9 @@ const logTypeRowTint: Record<number, string> = {
 
 // Warning tint for logs carrying an admin-only anomaly marker: a quota
 // conversion that saturated, or a Claude stream whose input usage changed
-// between message_start and message_delta. Takes precedence over the per-type
-// tint since it flags a billing anomaly.
+// between message_start and message_delta, or whose input usage was estimated
+// locally. Takes precedence over the per-type tint since it flags a billing
+// anomaly.
 const adminAnomalyRowTint = 'bg-amber-50/60 dark:bg-amber-950/25'
 
 function getColumnVisibilityStorageKey(
@@ -296,7 +297,8 @@ export function UsageLogsTable({
           )
           if (
             other?.admin_info?.quota_saturation ||
-            other?.admin_info?.usage_check
+            other?.admin_info?.usage_check ||
+            other?.admin_info?.usage_estimate?.input_estimated
           ) {
             tintClass = adminAnomalyRowTint
           }

@@ -106,6 +106,7 @@ import { PluginAuthorLink } from '../plugin-author-link'
 import { CacheSkeletonDialog } from './cache-skeleton-dialog'
 import { DetailRow, DetailSection } from './log-detail-layout'
 import { UsageCheckDetails } from './usage-check-details'
+import { UsageEstimateDetails } from './usage-estimate-details'
 
 // Maps a channel-update changed-field token (as recorded by the backend audit)
 // to its i18n label key for display in the audit details.
@@ -1143,6 +1144,9 @@ export function DetailsDialog(props: DetailsDialogProps) {
         )}
         {props.isAdmin && other?.admin_info?.usage_check && (
           <UsageCheckDetails check={other.admin_info.usage_check} />
+        )}
+        {props.isAdmin && other?.admin_info?.usage_estimate && (
+          <UsageEstimateDetails estimate={other.admin_info.usage_estimate} />
         )}
 
         {/* Reject reason (admin only) */}
