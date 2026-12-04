@@ -1097,8 +1097,21 @@ func applyOperations(jsonData []byte, operations []ParamOperation, conditionCont
 			}
 			return nil, returnErr
 		case "prune_objects":
+			var pruneOptions pruneObjectsOptions
+			pruneOptions, err = parsePruneObjectsOptions(op.Value)
+			if err != nil {
+				break
+			}
+			if !pruneOptions.recursive && isTreePrunablePath(opPath) {
+				result, err = pruneObjectsOnTree(result, opPath, contextJSON, pruneOptions)
+				break
+			}
+			opPaths, err = resolveOperationPaths(result, opPath)
+			if err != nil {
+				break
+			}
 			for _, path := range opPaths {
-				result, err = pruneObjects(result, path, contextJSON, op.Value)
+				result, err = pruneObjects(result, path, contextJSON, pruneOptions)
 				if err != nil {
 					break
 				}
@@ -1819,9 +1832,12 @@ func copyValue(data []byte, fromPath, toPath string) ([]byte, error) {
 	return sjson.SetRawBytes(data, toPath, []byte(sourceValue.Raw))
 }
 
+// isPathBasedOperation reports modes whose paths are expanded up front.
+// prune_objects is absent on purpose: it resolves its own path so the
+// single-pass tree implementation can skip the whole-body wildcard expansion.
 func isPathBasedOperation(mode string) bool {
 	switch mode {
-	case "delete", "set", "prepend", "append", "trim_prefix", "trim_suffix", "ensure_prefix", "ensure_suffix", "trim_space", "to_lower", "to_upper", "replace", "regex_replace", "prune_objects", "generate_random_id":
+	case "delete", "set", "prepend", "append", "trim_prefix", "trim_suffix", "ensure_prefix", "ensure_suffix", "trim_space", "to_lower", "to_upper", "replace", "regex_replace", "generate_random_id":
 		return true
 	default:
 		return false
@@ -2115,12 +2131,7 @@ type pruneObjectsOptions struct {
 	recursive  bool
 }
 
-func pruneObjects(data []byte, path, contextJSON string, value any) ([]byte, error) {
-	options, err := parsePruneObjectsOptions(value)
-	if err != nil {
-		return nil, err
-	}
-
+func pruneObjects(data []byte, path, contextJSON string, options pruneObjectsOptions) ([]byte, error) {
 	if path == "" {
 		var root any
 		if err := common.Unmarshal(data, &root); err != nil {

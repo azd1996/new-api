@@ -919,6 +919,128 @@ func TestApplyParamOverridePruneObjectsRegex(t *testing.T) {
 	}
 }
 
+// Production Bedrock cleanup rules: non-recursive prune_objects take the
+// single-pass tree path and must behave exactly like the per-path byte path.
+var (
+	pruneEmptyTextBlocks = map[string]any{"logic": "AND", "recursive": false, "conditions": []any{
+		map[string]any{"path": "type", "mode": "full", "value": "text"},
+		map[string]any{"path": "text", "mode": "full", "value": ""},
+	}}
+	pruneEmptyThinkingBlocks = map[string]any{"logic": "AND", "recursive": false, "conditions": []any{
+		map[string]any{"path": "type", "mode": "full", "value": "thinking"},
+		map[string]any{"path": "thinking", "mode": "full", "value": "", "pass_missing_key": true},
+	}}
+	pruneEmptyContentMessages = map[string]any{"logic": "AND", "recursive": false, "conditions": []any{
+		map[string]any{"path": "content.#", "mode": "full", "value": 0},
+	}}
+	pruneSystemMessages = map[string]any{"where": map[string]any{"role": "system"}, "recursive": false}
+)
+
+const pruneTreeClaudeBody = `{"model":"claude-x",  "messages":[
+	{"role":"user","content":"café <b>&"},
+	{"role":"system","content":[{"type":"text","text":"mid"}]},
+	{"role":"assistant","content":[
+		{"type":"thinking","signature":"s1"},
+		{"type":"thinking","thinking":"kept","signature":"s2"},
+		{"type":"text","text":""},
+		{"type":"tool_use","id":"t1","name":"n","input":{"type":"text","text":""}}
+	]},
+	{"role":"user","content":[{"type":"text","text":""}]},
+	{"role":"user","content":[]},
+	{"role":"user","content":[{"type":"text","text":"中"}]}
+]}`
+
+func TestPruneObjectsOnTreeMatchesBytePath(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input string
+		path  string
+		value any
+	}{
+		{name: "empty text blocks", input: pruneTreeClaudeBody, path: "messages.*.content", value: pruneEmptyTextBlocks},
+		{name: "empty thinking blocks", input: pruneTreeClaudeBody, path: "messages.*.content", value: pruneEmptyThinkingBlocks},
+		{name: "empty content messages", input: pruneTreeClaudeBody, path: "messages", value: pruneEmptyContentMessages},
+		{name: "system messages", input: pruneTreeClaudeBody, path: "messages", value: pruneSystemMessages},
+		{name: "adjacent and last elements", input: `{"a":[{"t":1},{"t":1},{"t":2},{"t":1}]}`, path: "a",
+			value: map[string]any{"where": map[string]any{"t": 1}, "recursive": false}},
+		{name: "nested arrays are walked", input: `{"a":[[{"type":"x"},{"type":"y"}],{"type":"x"},{"type":"y"}]}`, path: "a",
+			value: map[string]any{"type": "x", "recursive": false}},
+		{name: "object target is never pruned", input: `{"a":{"type":"x","b":{"type":"x"}}}`, path: "a",
+			value: map[string]any{"type": "x", "recursive": false}},
+		{name: "scalar target", input: `{"a":"x"}`, path: "a", value: map[string]any{"type": "x", "recursive": false}},
+		{name: "missing path", input: `{"a":[]}`, path: "b.*.c", value: map[string]any{"type": "x", "recursive": false}},
+		{name: "array root", input: `[{"type":"x"},{"type":"y"}]`, path: "", value: map[string]any{"type": "x", "recursive": false}},
+		{name: "wildcard over object keys", input: `{"g":{"b":{"items":[{"type":"x"}]},"a":{"items":[{"type":"x"},{"type":"y"}]}}}`,
+			path: "g.*.items", value: map[string]any{"type": "x", "recursive": false}},
+		{name: "numeric segment on object is a key", input: `{"m":{"0":[{"type":"x"}]}}`, path: "m.0",
+			value: map[string]any{"type": "x", "recursive": false}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			require.True(t, isTreePrunablePath(tt.path))
+			options, err := parsePruneObjectsOptions(tt.value)
+			require.NoError(t, err)
+
+			want := []byte(tt.input)
+			paths, err := resolveOperationPaths(want, tt.path)
+			require.NoError(t, err)
+			for _, path := range paths {
+				want, err = pruneObjects(want, path, "", options)
+				require.NoError(t, err)
+			}
+
+			got, err := pruneObjectsOnTree([]byte(tt.input), tt.path, "", options)
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(got))
+		})
+	}
+}
+
+func TestApplyParamOverridePruneObjectsTreeKeepsBytes(t *testing.T) {
+	operations := func(values ...any) map[string]any {
+		ops := make([]any, 0, len(values))
+		for i, value := range values {
+			path := "messages.*.content"
+			if i >= 2 {
+				path = "messages"
+			}
+			ops = append(ops, map[string]any{"mode": "prune_objects", "path": path, "value": value})
+		}
+		return map[string]any{"operations": ops}
+	}
+	rules := operations(pruneEmptyTextBlocks, pruneEmptyThinkingBlocks, pruneEmptyContentMessages)
+
+	t.Run("no match returns the original bytes", func(t *testing.T) {
+		input := `{"model":"claude-x",  "messages":[{"role":"user","content":"café"},{"role":"assistant","content":[{"type":"text", "text":"中"}]}]}`
+		out, err := ApplyParamOverride([]byte(input), rules, nil)
+		require.NoError(t, err)
+		assert.Equal(t, input, string(out))
+	})
+
+	t.Run("production cleanup rules", func(t *testing.T) {
+		out, err := ApplyParamOverride([]byte(pruneTreeClaudeBody), rules, nil)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"model":"claude-x","messages":[
+			{"role":"user","content":"café <b>&"},
+			{"role":"system","content":[{"type":"text","text":"mid"}]},
+			{"role":"assistant","content":[
+				{"type":"thinking","thinking":"kept","signature":"s2"},
+				{"type":"tool_use","id":"t1","name":"n","input":{"type":"text","text":""}}
+			]},
+			{"role":"user","content":[{"type":"text","text":"中"}]}
+		]}`, string(out))
+		// Untouched subtrees keep their original escapes.
+		assert.Contains(t, string(out), `"café <b>&"`)
+		assert.Contains(t, string(out), `"中"`)
+	})
+
+	t.Run("condition error fails open with the body unchanged", func(t *testing.T) {
+		input := `{"messages":[{"role":"user","content":[{"type":1},{"type":"text","text":""}]}]}`
+		out, err := ApplyParamOverride([]byte(input), operations(pruneEmptyTextBlocks), nil)
+		require.NoError(t, err)
+		assert.Equal(t, input, string(out))
+	})
+}
+
 func TestApplyParamOverrideConditionORDefault(t *testing.T) {
 	input := []byte(`{"model":"gpt-4","temperature":0.7}`)
 	override := map[string]any{
