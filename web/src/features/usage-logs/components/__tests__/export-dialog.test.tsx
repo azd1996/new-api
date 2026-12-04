@@ -194,7 +194,17 @@ it('downloads the streamed logs of the current filters as CSV', async () => {
   const success = vi.spyOn(toast, 'success')
   const user = userEvent.setup()
   const range = recentRange()
-  renderExport({ role: ROLE.USER, search: { ...range, model: 'gpt-4o' } })
+  renderExport({
+    role: ROLE.USER,
+    search: {
+      ...range,
+      model: 'gpt-4o',
+      promptTokensMin: 0,
+      promptTokensMax: 100,
+      completionTokensMin: 5,
+      completionTokensMax: 10,
+    },
+  })
 
   await user.click(await screen.findByRole('button', { name: 'Export' }))
   await user.click(
@@ -206,6 +216,10 @@ it('downloads the streamed logs of the current filters as CSV', async () => {
   const params = new URL(String(url), 'http://localhost').searchParams
   expect(String(url)).toMatch(/^\/api\/log\/self\/export\?/)
   expect(params.get('model_name')).toBe('gpt-4o')
+  expect(params.get('prompt_tokens_min')).toBe('0')
+  expect(params.get('prompt_tokens_max')).toBe('100')
+  expect(params.get('completion_tokens_min')).toBe('5')
+  expect(params.get('completion_tokens_max')).toBe('10')
   expect(params.get('start_timestamp')).toBe(
     String(Math.floor(range.startTime / 1000))
   )

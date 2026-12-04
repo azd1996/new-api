@@ -27,6 +27,7 @@ import type {
   DrawingLogFilters,
   TaskLogFilters,
 } from '../types'
+import { parseTokenRanges } from './token-range'
 
 // ============================================================================
 // Filter Building Functions
@@ -53,8 +54,21 @@ export function buildSearchParams(
   switch (logCategory) {
     case 'common': {
       const commonFilters = filters as CommonLogFilters
+      const bounds = parseTokenRanges(commonFilters)
       return {
         ...baseParams,
+        ...(bounds.promptTokensMin !== undefined && {
+          promptTokensMin: String(bounds.promptTokensMin),
+        }),
+        ...(bounds.promptTokensMax !== undefined && {
+          promptTokensMax: String(bounds.promptTokensMax),
+        }),
+        ...(bounds.completionTokensMin !== undefined && {
+          completionTokensMin: String(bounds.completionTokensMin),
+        }),
+        ...(bounds.completionTokensMax !== undefined && {
+          completionTokensMax: String(bounds.completionTokensMax),
+        }),
         ...(commonFilters.model && { model: commonFilters.model }),
         ...(commonFilters.modelOp &&
         commonFilters.modelOp !== 'include' &&

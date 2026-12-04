@@ -25,14 +25,22 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
-import { cleanup, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import z from 'zod'
 
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { tokenRangeSearchFields } from '../../lib/token-range'
 import { CommonLogsFilterBar } from '../common-logs-filter-bar'
 import { UsageLogsProvider } from '../usage-logs-provider'
 
@@ -55,7 +63,7 @@ const LIST_ENDPOINTS = new Set([
   '/api/group/',
 ])
 
-async function renderAdminFilter() {
+async function renderAdminFilter(initialUrl = '/usage-logs/common') {
   useAuthStore
     .getState()
     .auth.setUser({ id: 1, username: 'admin', role: ROLE.ADMIN })
@@ -71,11 +79,11 @@ async function renderAdminFilter() {
     getParentRoute: () => auth,
     path: '/usage-logs/$section',
     component: FilterFixture,
-    validateSearch: (search: Record<string, unknown>) => search,
+    validateSearch: z.object(tokenRangeSearchFields).passthrough(),
   })
   const router = createRouter({
     routeTree: root.addChildren([auth.addChildren([logs])]),
-    history: createMemoryHistory({ initialEntries: ['/usage-logs/common'] }),
+    history: createMemoryHistory({ initialEntries: [initialUrl] }),
   })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -86,6 +94,7 @@ async function renderAdminFilter() {
     </QueryClientProvider>
   )
   await userEvent.click(await screen.findByRole('button', { name: /Expand/ }))
+  return router
 }
 
 // rowOf returns the advanced-filter row holding the field labelled `label`
@@ -105,6 +114,128 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   useAuthStore.setState(useAuthStore.getInitialState(), true)
+})
+
+it('applies both token ranges only on Search, preserves zero and clears the ranges on Reset', async () => {
+  const router = await renderAdminFilter()
+  const user = userEvent.setup()
+  const min = screen.getByLabelText('Input Tokens Min')
+  await screen.findByText('Usage')
+  vi.mocked(api.get).mockClear()
+  await user.type(min, '0')
+  await user.type(screen.getByLabelText('Input Tokens Max'), '100')
+  await user.type(screen.getByLabelText('Output Tokens Min'), '5')
+  await user.type(screen.getByLabelText('Output Tokens Max'), '10')
+  expect(router.state.location.search).not.toHaveProperty('promptTokensMin')
+  expect(api.get).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: /Collapse/ })).toHaveTextContent(
+    '2'
+  )
+  const requests = vi
+    .mocked(api.get)
+    .mock.calls.filter(([url]) => String(url).includes('/stat?'))
+  await user.click(screen.getByRole('button', { name: 'Search' }))
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      page: 1,
+      promptTokensMin: '0',
+      promptTokensMax: '100',
+      completionTokensMin: '5',
+      completionTokensMax: '10',
+    })
+  )
+  expect(min).toHaveValue('0')
+  await waitFor(() =>
+    expect(
+      vi
+        .mocked(api.get)
+        .mock.calls.filter(([url]) => String(url).includes('/stat?')).length
+    ).toBeGreaterThan(requests.length)
+  )
+  const call = [...vi.mocked(api.get).mock.calls]
+    .reverse()
+    .find(([url]) => String(url).includes('/stat?'))
+  expect(call).toBeDefined()
+  expect(
+    new URL(String(call?.[0]), 'http://localhost').searchParams.get(
+      'prompt_tokens_min'
+    )
+  ).toBe('0')
+  await user.click(screen.getByRole('button', { name: 'Reset' }))
+  await waitFor(() =>
+    expect(router.state.location.search).not.toHaveProperty('promptTokensMin')
+  )
+  for (const label of [
+    'Input Tokens Min',
+    'Input Tokens Max',
+    'Output Tokens Min',
+    'Output Tokens Max',
+  ]) {
+    expect(screen.getByLabelText(label)).toHaveValue('')
+  }
+  expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled()
+})
+
+it.each(['-1', '1.5', '9007199254740992', 'abc'])(
+  'blocks invalid token bound %s with an associated inline error and no query',
+  async (value) => {
+    const router = await renderAdminFilter()
+    const min = screen.getByLabelText('Input Tokens Min')
+    fireEvent.change(min, { target: { value } })
+    const before = router.state.location.search
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+    expect(router.state.location.search).toEqual(before)
+    expect(min).toHaveAttribute('aria-invalid', 'true')
+    const errorId = min.getAttribute('aria-describedby')
+    expect(errorId).toBeTruthy()
+    expect(min).toHaveAccessibleDescription(
+      'Token bounds must be decimal integers from 0 to 9007199254740991.'
+    )
+  }
+)
+
+it('blocks a reversed token range on Enter, then accepts equal bounds', async () => {
+  const router = await renderAdminFilter()
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText('Output Tokens Min'), '2')
+  await user.type(screen.getByLabelText('Output Tokens Max'), '1{Enter}')
+  expect(router.state.location.search).not.toHaveProperty('completionTokensMin')
+  expect(screen.getByLabelText('Output Tokens Max')).toHaveAttribute(
+    'aria-invalid',
+    'true'
+  )
+  expect(
+    screen.getByText('Minimum tokens must not exceed maximum tokens.')
+  ).toBeVisible()
+  await user.clear(screen.getByLabelText('Output Tokens Max'))
+  await user.type(screen.getByLabelText('Output Tokens Max'), '2{Enter}')
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      completionTokensMin: '2',
+      completionTokensMax: '2',
+    })
+  )
+})
+
+it('hydrates a zero URL bound without dropping it and exposes malformed URL bounds inline', async () => {
+  await renderAdminFilter(
+    '/usage-logs/common?promptTokensMin=0&completionTokensMax=1.5'
+  )
+  expect(screen.getByLabelText('Input Tokens Min')).toHaveValue('0')
+  expect(screen.getByLabelText('Output Tokens Max')).toHaveValue('1.5')
+  expect(screen.getByLabelText('Output Tokens Max')).toHaveAttribute(
+    'aria-invalid',
+    'true'
+  )
+  expect(screen.getByText('Invalid token range filter')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: /Collapse/ }))
+  expect(screen.getByText('Invalid token range filter')).toBeVisible()
+  expect(screen.getByRole('button', { name: /Expand/ })).toHaveTextContent('2')
+  expect(
+    vi
+      .mocked(api.get)
+      .mock.calls.filter(([url]) => String(url).includes('/stat?'))
+  ).toEqual([])
 })
 
 it('groups the customer and downstream filters into the last advanced row', async () => {

@@ -53,9 +53,43 @@ func logChannelFilterFromQuery(c *gin.Context) model.LogChannelFilter {
 	return model.LogChannelFilter{Values: values, Exclude: logFilterExclude(c, "channel")}
 }
 
+func logTokenRangeFromQuery(c *gin.Context, key string) (model.LogTokenRange, error) {
+	var tokenRange model.LogTokenRange
+	for _, bound := range []struct {
+		key   string
+		value **int64
+	}{
+		{key + "_min", &tokenRange.Min},
+		{key + "_max", &tokenRange.Max},
+	} {
+		values := c.QueryArray(bound.key)
+		if len(values) == 0 {
+			continue
+		}
+		if len(values) != 1 {
+			return tokenRange, common.NewMessage("Invalid token range filter")
+		}
+		raw := strings.TrimSpace(values[0])
+		if raw == "" {
+			continue
+		}
+		for _, digit := range raw {
+			if digit < '0' || digit > '9' {
+				return tokenRange, common.NewMessage("Invalid token range filter")
+			}
+		}
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return tokenRange, common.NewMessage("Invalid token range filter")
+		}
+		*bound.value = &value
+	}
+	return tokenRange, tokenRange.Validate()
+}
+
 // logFilterFromQuery reads the log search shared by the log list and the log
 // export. Username and channel are read only for administrators.
-func logFilterFromQuery(c *gin.Context, admin bool) model.LogFilter {
+func logFilterFromQuery(c *gin.Context, admin bool) (model.LogFilter, error) {
 	logType, _ := strconv.Atoi(c.Query("type"))
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
@@ -101,7 +135,14 @@ func logFilterFromQuery(c *gin.Context, admin bool) model.LogFilter {
 			filter.RetryTriggered = &v
 		}
 	}
-	return filter
+	var err error
+	if filter.PromptTokens, err = logTokenRangeFromQuery(c, "prompt_tokens"); err != nil {
+		return filter, err
+	}
+	if filter.CompletionTokens, err = logTokenRangeFromQuery(c, "completion_tokens"); err != nil {
+		return filter, err
+	}
+	return filter, nil
 }
 
 // limitLogTimeRange returns the start of a log or dashboard search kept within
@@ -124,7 +165,12 @@ func limitLogTimeRange(startTimestamp int64, endTimestamp int64) (int64, error) 
 
 func GetAllLogs(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
-	logs, total, err := model.GetAllLogs(logFilterFromQuery(c, true), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	filter, err := logFilterFromQuery(c, true)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
+	logs, total, err := model.GetAllLogs(filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -145,7 +191,12 @@ func GetAllLogs(c *gin.Context) {
 // table, and the per-channel success-rate table shown in the log-analysis
 // popup. Admin only.
 func GetLogsAnalysis(c *gin.Context) {
-	result, err := model.GetLogAnalysis(logFilterFromQuery(c, true))
+	filter, err := logFilterFromQuery(c, true)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
+	result, err := model.GetLogAnalysis(filter)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -157,12 +208,16 @@ func GetLogsAnalysis(c *gin.Context) {
 // filter set by session_id for the usage-log session view.
 func GetLogSessions(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
+	filter, err := logFilterFromQuery(c, true)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
 	if !model.LogSessionsEnabled() {
 		respondLogSessions(c, pageInfo, false, []*model.LogSession{}, 0, 0, 0)
 		return
 	}
 	sortOptions := model.NewLogSessionSortOptions(c.Query("sort_by"), c.Query("sort_order"))
-	filter := logFilterFromQuery(c, true)
 	sortOptions.StartTimestamp = filter.StartTimestamp
 	sortOptions.EndTimestamp = filter.EndTimestamp
 	sessions, total, totalTokens, rangeTotalTokens, err := model.GetLogSessions(0, filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
@@ -215,7 +270,11 @@ func GetLogSessionsBackfillStatus(c *gin.Context) {
 // identifier lookup (request / upstream-request / session id) skips that guard.
 func GetUserLogSessions(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
-	filter := logFilterFromQuery(c, false)
+	filter, err := logFilterFromQuery(c, false)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
 	if c.GetInt("role") < common.RoleAdminUser && !filter.HasIndexedIdentifier() {
 		startTimestamp, err := limitLogTimeRange(filter.StartTimestamp, filter.EndTimestamp)
 		if err != nil {
@@ -242,7 +301,11 @@ func GetUserLogSessions(c *gin.Context) {
 
 func GetUserLogs(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
-	filter := logFilterFromQuery(c, false)
+	filter, err := logFilterFromQuery(c, false)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
 	// An indexed identifier lookup (request / upstream-request / session id) is
 	// cheap regardless of time range, so it skips the non-admin time-range guard.
 	if c.GetInt("role") < common.RoleAdminUser && !filter.HasIndexedIdentifier() {
@@ -283,7 +346,11 @@ func ExportUserLogs(c *gin.Context) {
 // one export at a time, and every export stays within the longest log time
 // range.
 func exportLogs(c *gin.Context, all bool) {
-	filter := logFilterFromQuery(c, all)
+	filter, err := logFilterFromQuery(c, all)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
 	startTimestamp, err := limitLogTimeRange(filter.StartTimestamp, filter.EndTimestamp)
 	if err != nil {
 		common.ApiError(c, err)
@@ -371,22 +438,19 @@ func GetLogByKey(c *gin.Context) {
 }
 
 func GetLogsStat(c *gin.Context) {
-	logType, _ := strconv.Atoi(c.Query("type"))
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	tokenName := logFieldFilterFromQuery(c, "token_name")
-	username := logFieldFilterFromQuery(c, "username")
-	modelName := logFieldFilterFromQuery(c, "model_name")
-	channel := logChannelFilterFromQuery(c)
-	group := logFieldFilterFromQuery(c, "group")
-	stat, err := model.SumUsedQuota(logType, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, c.Query("request_key_rename") == "true")
+	filter, err := logFilterFromQuery(c, true)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
+	stat, err := model.SumUsedQuota(filter)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	// Outcome counts back the error-rate row (actual requests, original vs
 	// actual errors) under the same full admin filter the list uses.
-	outcomes, err := model.CountRequestOutcomes(logFilterFromQuery(c, true))
+	outcomes, err := model.CountRequestOutcomes(filter)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -409,23 +473,21 @@ func GetLogsStat(c *gin.Context) {
 }
 
 func GetLogsSelfStat(c *gin.Context) {
-	username := c.GetString("username")
-	logType, _ := strconv.Atoi(c.Query("type"))
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	filter, err := logFilterFromQuery(c, false)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
 	if c.GetInt("role") < common.RoleAdminUser {
-		var err error
-		if startTimestamp, err = limitLogTimeRange(startTimestamp, endTimestamp); err != nil {
+		if filter.StartTimestamp, err = limitLogTimeRange(filter.StartTimestamp, filter.EndTimestamp); err != nil {
 			common.ApiError(c, err)
 			return
 		}
 	}
-	tokenName := logFieldFilterFromQuery(c, "token_name")
-	modelName := logFieldFilterFromQuery(c, "model_name")
-	channel := logChannelFilterFromQuery(c)
-	group := logFieldFilterFromQuery(c, "group")
-	usernameFilter := model.LogFieldFilter{Values: []string{username}}
-	quotaNum, err := model.SumUsedQuota(logType, startTimestamp, endTimestamp, modelName, usernameFilter, tokenName, channel, group, c.Query("request_key_rename") == "true")
+	filter.Username = model.LogFieldFilter{Values: []string{c.GetString("username")}}
+	// Keep the self-stat endpoint's existing channel-filter support.
+	filter.Channel = logChannelFilterFromQuery(c)
+	quotaNum, err := model.SumUsedQuota(filter)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -525,11 +587,16 @@ func GetCacheSkeletonSession(c *gin.Context) {
 // GetCacheSkeletonSessionsAnalysis calculates a token-weighted cache summary
 // across the sessions matching the session-view filters (admin only).
 func GetCacheSkeletonSessionsAnalysis(c *gin.Context) {
+	filter, err := logFilterFromQuery(c, true)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
 	if !model.CacheSkeletonEnabled() {
 		common.ApiSuccess(c, gin.H{"enabled": false})
 		return
 	}
-	analysis, err := model.GetSessionCacheRangeAnalysis(0, logFilterFromQuery(c, true))
+	analysis, err := model.GetSessionCacheRangeAnalysis(0, filter)
 	if err != nil {
 		common.ApiError(c, err)
 		return

@@ -246,8 +246,9 @@ type logSessionArrayFilter struct {
 // logSessionQuery builds the grouped log_sessions query for filter. A session
 // is listed when its lifetime [first_at, last_at] overlaps the filter's time
 // range; only the session id and the dimensions the table keeps (user, token,
-// model, group, channel, customer) filter it, every other log filter is
-// ignored. userId > 0 limits the rows to that user.
+// model, group, channel, customer) filter it. Token ranges select sessions with
+// a matching consume/error request inside the time range, not by their lifetime
+// token sum. Other log filters are ignored. userId > 0 limits rows to that user.
 func logSessionQuery(userId int, filter LogFilter) (string, []any, error) {
 	var where []string
 	var args []any
@@ -333,15 +334,6 @@ func logSessionQuery(userId int, filter LogFilter) (string, []any, error) {
 		having = append(having, condition)
 	}
 
-	var baseQuery strings.Builder
-	baseQuery.WriteString(logSessionAggSelect)
-	if len(where) > 0 {
-		baseQuery.WriteString(" WHERE " + strings.Join(where, " AND "))
-	}
-	baseQuery.WriteString(" GROUP BY session_id")
-	if len(having) > 0 {
-		baseQuery.WriteString(" HAVING " + strings.Join(having, " AND "))
-	}
 	rangeWhere := []string{"logs.type IN (2, 5)"}
 	rangeArgs := make([]any, 0, 3)
 	if userId > 0 {
@@ -355,6 +347,42 @@ func logSessionQuery(userId int, filter LogFilter) (string, []any, error) {
 	if filter.EndTimestamp != 0 {
 		rangeWhere = append(rangeWhere, "logs.created_at <= ?")
 		rangeArgs = append(rangeArgs, filter.EndTimestamp)
+	}
+	hasTokenRange := false
+	for _, tokenFilter := range []struct {
+		column      string
+		rangeFilter LogTokenRange
+	}{
+		{"logs.prompt_tokens", filter.PromptTokens},
+		{"logs.completion_tokens", filter.CompletionTokens},
+	} {
+		if err := tokenFilter.rangeFilter.Validate(); err != nil {
+			return "", nil, err
+		}
+		if tokenFilter.rangeFilter.Min != nil {
+			hasTokenRange = true
+			rangeWhere = append(rangeWhere, tokenFilter.column+" >= ?")
+			rangeArgs = append(rangeArgs, *tokenFilter.rangeFilter.Min)
+		}
+		if tokenFilter.rangeFilter.Max != nil {
+			hasTokenRange = true
+			rangeWhere = append(rangeWhere, tokenFilter.column+" <= ?")
+			rangeArgs = append(rangeArgs, *tokenFilter.rangeFilter.Max)
+		}
+	}
+	if hasTokenRange {
+		where = append(where, "session_id IN (SELECT logs.session_id FROM logs WHERE "+strings.Join(rangeWhere, " AND ")+")")
+		args = append(args, rangeArgs...)
+	}
+
+	var baseQuery strings.Builder
+	baseQuery.WriteString(logSessionAggSelect)
+	if len(where) > 0 {
+		baseQuery.WriteString(" WHERE " + strings.Join(where, " AND "))
+	}
+	baseQuery.WriteString(" GROUP BY session_id")
+	if len(having) > 0 {
+		baseQuery.WriteString(" HAVING " + strings.Join(having, " AND "))
 	}
 	rangeQuery := "SELECT logs.session_id, sum(logs.prompt_tokens + logs.completion_tokens) AS range_total_tokens FROM logs WHERE " +
 		strings.Join(rangeWhere, " AND ") +

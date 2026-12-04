@@ -13,12 +13,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type headerCommitWriter struct {
@@ -298,10 +303,10 @@ func TestStreamScannerHandler_ClientCancelAbortsUpstreamAndReturns(t *testing.T)
 	// Aborting the upstream on client disconnect is opt-in per (api-key, model).
 	// Configure a matching rule so this test exercises the abort path; the
 	// default (no rule) keeps the upstream alive (see the KeepAlive test below).
-	s := operation_setting.GetClientDisconnectSetting()
-	origRules := s.Rules
-	s.Rules = []operation_setting.ClientDisconnectRule{{TokenName: "k", Model: "m"}}
-	t.Cleanup(func() { s.Rules = origRules })
+	configureClientDisconnectTest(t, map[string]string{
+		"abort_all": "false", "customer_ids": "[]",
+		"rules": `[{"token_name":"k","model":"m"}]`,
+	})
 
 	pr, pw := io.Pipe()
 	t.Cleanup(func() {
@@ -369,6 +374,9 @@ func TestStreamScannerHandler_ClientCancelAbortsUpstreamAndReturns(t *testing.T)
 }
 
 func TestStreamScannerHandler_KeepsUpstreamAliveAfterClientDisconnectByDefault(t *testing.T) {
+	configureClientDisconnectTest(t, map[string]string{
+		"abort_all": "false", "customer_ids": "[]", "rules": "[]",
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -433,6 +441,243 @@ func TestStreamScannerHandler_KeepsUpstreamAliveAfterClientDisconnectByDefault(t
 	assert.Equal(t, int64(2), count.Load(), "chunk after client disconnect must still be processed")
 	require.NotNil(t, info.StreamStatus)
 	assert.Equal(t, relaycommon.StreamEndReasonDone, info.StreamStatus.EndReason)
+}
+
+func configureClientDisconnectTest(t *testing.T, values map[string]string) {
+	t.Helper()
+	settings := operation_setting.GetClientDisconnectSetting()
+	original, err := config.ConfigToMap(settings)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, config.UpdateConfigFromMap(settings, original)) })
+	require.NoError(t, config.UpdateConfigFromMap(settings, values))
+}
+
+// This exercises persisted option updates through the real model path, not a
+// separately constructed matcher, and proves both abort and final-usage paths.
+func TestStreamScannerHandler_CustomerDisconnectAllowlist(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Option{}))
+	var sqliteVersion string
+	require.NoError(t, db.Raw("SELECT sqlite_version()").Scan(&sqliteVersion).Error)
+	t.Logf("SQLite version: %s", sqliteVersion)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	originalDB := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = originalDB })
+	configureClientDisconnectTest(t, map[string]string{
+		"abort_all": "false", "customer_ids": "[]", "rules": "[]",
+	})
+	common.OptionMapRWMutex.Lock()
+	originalOptions := common.OptionMap
+	common.OptionMap = map[string]string{}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = originalOptions
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	for _, tc := range []struct {
+		name           string
+		tokenCustomer  string
+		userCustomer   string
+		global         bool
+		scoped         bool
+		customerIDs    string
+		replacementIDs string
+		wantAbort      bool
+	}{
+		{name: "token-bound customer matches", tokenCustomer: "api-customer-a", wantAbort: true},
+		{name: "user-bound customer is fallback", userCustomer: "api-customer-a", wantAbort: true},
+		{name: "token binding wins over matching user", tokenCustomer: "api-other", userCustomer: "api-customer-a"},
+		{name: "customer ID is not a prefix", tokenCustomer: "api-customer-a-other"},
+		{name: "customer ID is case sensitive", tokenCustomer: "API-CUSTOMER-A"},
+		{name: "untrusted request body and headers do not identify customer"},
+		{name: "global switch still aborts unidentified requests", global: true, wantAbort: true},
+		{name: "API key and model rule remains an independent match", tokenCustomer: "api-other", scoped: true, wantAbort: true},
+		{name: "saved replacement removes previous customer", tokenCustomer: "api-customer-a", customerIDs: `["api-other"]`},
+		{name: "saving an empty allowlist restores keepalive", tokenCustomer: "api-customer-a", customerIDs: `[]`},
+		{name: "active opted-in stream keeps its initial policy after removal", tokenCustomer: "api-customer-a", replacementIDs: `[]`, wantAbort: true},
+		{name: "active unmatched stream still collects usage after addition", tokenCustomer: "api-customer-a", customerIDs: `[]`, replacementIDs: `["api-customer-a"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			globalJSON := "false"
+			if tc.global {
+				globalJSON = "true"
+			}
+			require.NoError(t, model.UpdateOption("client_disconnect_setting.abort_all", globalJSON))
+			rulesJSON := "[]"
+			if tc.scoped {
+				rulesJSON = `[{"token_name":"k","model":"m"}]`
+			}
+			require.NoError(t, model.UpdateOption("client_disconnect_setting.rules", rulesJSON))
+			customerIDs := tc.customerIDs
+			if customerIDs == "" {
+				customerIDs = `["api-customer-a"]`
+			}
+			require.NoError(t, model.UpdateOption("client_disconnect_setting.customer_ids", customerIDs))
+			var stored model.Option
+			require.NoError(t, db.Where(&model.Option{Key: "client_disconnect_setting.customer_ids"}).First(&stored).Error)
+			assert.Equal(t, customerIDs, stored.Value)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			pr, pw := io.Pipe()
+			done := make(chan struct{})
+			t.Cleanup(func() {
+				_ = pr.Close()
+				_ = pw.Close()
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+					t.Error("stream goroutines did not stop after cleanup")
+				}
+			})
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+				strings.NewReader(`{"customer_id":"api-customer-a"}`)).WithContext(ctx)
+			c.Request.Header.Set("X-Customer-ID", "api-customer-a")
+			c.Set("token_name", "k")
+			common.SetContextKey(c, constant.ContextKeyTokenCustomerID, tc.tokenCustomer)
+			common.SetContextKey(c, constant.ContextKeyUserCustomerID, tc.userCustomer)
+			info := &relaycommon.RelayInfo{DisablePing: true, OriginModelName: "m", ChannelMeta: &relaycommon.ChannelMeta{}}
+			firstHandled := make(chan struct{})
+			var received []string
+			go func() {
+				StreamScannerHandler(c, &http.Response{Body: pr}, info, func(data string, _ *StreamResult) {
+					received = append(received, data)
+					if data == "first" {
+						close(firstHandled)
+					}
+				})
+				close(done)
+			}()
+			_, err := fmt.Fprint(pw, "data: first\n\n")
+			require.NoError(t, err)
+			select {
+			case <-firstHandled:
+			case <-time.After(2 * time.Second):
+				t.Fatal("first chunk was not handled")
+			}
+			if tc.replacementIDs != "" {
+				require.NoError(t, model.UpdateOption("client_disconnect_setting.customer_ids", tc.replacementIDs))
+			}
+			cancel()
+			const finalUsage = `{"usage":{"prompt_tokens":3,"completion_tokens":2}}`
+			if !tc.wantAbort {
+				_, err := fmt.Fprintf(pw, "data: %s\n\ndata: [DONE]\n\n", finalUsage)
+				require.NoError(t, err, "unmatched customer must keep the upstream body open")
+			}
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("stream did not finish with the configured disconnect behavior")
+			}
+			require.NotNil(t, info.StreamStatus)
+			if tc.wantAbort {
+				_, err := fmt.Fprint(pw, "data: after-disconnect\n\n")
+				assert.ErrorIs(t, err, io.ErrClosedPipe)
+				assert.Equal(t, []string{"first"}, received)
+				assert.Equal(t, relaycommon.StreamEndReasonClientGone, info.StreamStatus.EndReason)
+			} else {
+				assert.Equal(t, []string{"first", finalUsage}, received)
+				assert.Equal(t, relaycommon.StreamEndReasonDone, info.StreamStatus.EndReason)
+			}
+		})
+	}
+
+	t.Run("invalid option save preserves database and active policy", func(t *testing.T) {
+		const key = "client_disconnect_setting.customer_ids"
+		require.NoError(t, model.UpdateOption(key, `["api-customer-a"]`))
+		require.EqualError(t, model.UpdateOption(key, `["api-other",null]`),
+			"Client disconnect customer IDs must be a JSON array of strings")
+		var stored model.Option
+		require.NoError(t, db.Where(&model.Option{Key: key}).First(&stored).Error)
+		assert.Equal(t, `["api-customer-a"]`, stored.Value)
+		common.OptionMapRWMutex.RLock()
+		activeOption := common.OptionMap[key]
+		common.OptionMapRWMutex.RUnlock()
+		assert.Equal(t, `["api-customer-a"]`, activeOption)
+		assert.True(t, operation_setting.AbortUpstreamOnClientDisconnect("", "", "api-customer-a"))
+		assert.False(t, operation_setting.AbortUpstreamOnClientDisconnect("", "", "api-other"))
+	})
+
+	for _, bulk := range []bool{false, true} {
+		for _, tc := range []struct {
+			value string
+			want  string
+		}{
+			{"true", "true"}, {"TRUE", "true"}, {"True", "true"},
+			{"t", "true"}, {"T", "true"}, {"1", "true"},
+			{"false", "false"}, {"FALSE", "false"}, {"False", "false"},
+			{"f", "false"}, {"F", "false"}, {"0", "false"},
+		} {
+			t.Run(fmt.Sprintf("global boolean %q bulk=%t", tc.value, bulk), func(t *testing.T) {
+				const key = "client_disconnect_setting.abort_all"
+				values := map[string]string{key: tc.value}
+				if bulk {
+					require.NoError(t, model.UpdateOptionsBulk(values))
+				} else {
+					require.NoError(t, model.UpdateOption(key, tc.value))
+				}
+				assert.Equal(t, tc.value, values[key], "saving must not mutate the caller's option map")
+				var stored model.Option
+				require.NoError(t, db.Where(&model.Option{Key: key}).First(&stored).Error)
+				assert.Equal(t, tc.want, stored.Value)
+				common.OptionMapRWMutex.RLock()
+				activeOption := common.OptionMap[key]
+				common.OptionMapRWMutex.RUnlock()
+				assert.Equal(t, tc.want, activeOption)
+				assert.Equal(t, tc.want == "true", operation_setting.AbortUpstreamOnClientDisconnect("", "", ""))
+			})
+		}
+		for _, value := range []string{"", "invalid", "null", "yes", "2", " true", "true "} {
+			t.Run(fmt.Sprintf("invalid global boolean %q bulk=%t", value, bulk), func(t *testing.T) {
+				const key = "client_disconnect_setting.abort_all"
+				const customerKey = "client_disconnect_setting.customer_ids"
+				require.NoError(t, model.UpdateOption(key, "true"))
+				require.NoError(t, model.UpdateOption(customerKey, `["api-customer-a"]`))
+				var err error
+				if bulk {
+					err = model.UpdateOptionsBulk(map[string]string{key: value, customerKey: `[]`})
+				} else {
+					err = model.UpdateOption(key, value)
+				}
+				require.EqualError(t, err, "Client disconnect global switch must be a boolean")
+				for optionKey, want := range map[string]string{key: "true", customerKey: `["api-customer-a"]`} {
+					var stored model.Option
+					require.NoError(t, db.Where(&model.Option{Key: optionKey}).First(&stored).Error)
+					assert.Equal(t, want, stored.Value)
+					common.OptionMapRWMutex.RLock()
+					activeOption := common.OptionMap[optionKey]
+					common.OptionMapRWMutex.RUnlock()
+					assert.Equal(t, want, activeOption)
+				}
+				assert.True(t, operation_setting.AbortUpstreamOnClientDisconnect("", "", ""))
+			})
+		}
+	}
+
+	t.Run("invalid global boolean reload preserves the complete active policy", func(t *testing.T) {
+		settings := operation_setting.GetClientDisconnectSetting()
+		require.NoError(t, config.UpdateConfigFromMap(settings, map[string]string{
+			"abort_all": "true", "customer_ids": `["api-customer-a"]`,
+			"rules": `[{"token_name":"k","model":"m"}]`,
+		}))
+		original, err := config.ConfigToMap(settings)
+		require.NoError(t, err)
+		require.EqualError(t, config.UpdateConfigFromMap(settings, map[string]string{
+			"abort_all": "invalid", "customer_ids": "[]", "rules": "[]",
+		}), "Client disconnect global switch must be a boolean")
+		current, err := config.ConfigToMap(settings)
+		require.NoError(t, err)
+		assert.Equal(t, original, current)
+		assert.True(t, operation_setting.AbortUpstreamOnClientDisconnect("", "", ""))
+	})
 }
 
 // ---------- Ping tests ----------

@@ -40,6 +40,7 @@ import type {
   GetMidjourneyLogsParams,
   GetTaskLogsParams,
 } from '../types'
+import { parseTokenRanges } from './token-range'
 
 export { buildQueryParams } from './query-params'
 
@@ -172,6 +173,7 @@ export function buildApiParams(config: {
   isAdmin: boolean
 }): GetLogsParams {
   const { page, pageSize, searchParams, columnFilters = [], isAdmin } = config
+  const bounds = parseTokenRanges(searchParams)
 
   // Helper to process type parameter (single value from array)
   const processType = (value: unknown): number | undefined => {
@@ -193,6 +195,18 @@ export function buildApiParams(config: {
   const params: GetLogsParams = {
     p: page,
     page_size: pageSize,
+    ...(bounds.promptTokensMin !== undefined && {
+      prompt_tokens_min: bounds.promptTokensMin,
+    }),
+    ...(bounds.promptTokensMax !== undefined && {
+      prompt_tokens_max: bounds.promptTokensMax,
+    }),
+    ...(bounds.completionTokensMin !== undefined && {
+      completion_tokens_min: bounds.completionTokensMin,
+    }),
+    ...(bounds.completionTokensMax !== undefined && {
+      completion_tokens_max: bounds.completionTokensMax,
+    }),
     ...(searchParams.type ? { type: processType(searchParams.type) } : {}),
     ...(Array.isArray(searchParams.type) &&
     searchParams.type.length === 1 &&

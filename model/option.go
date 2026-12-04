@@ -271,6 +271,9 @@ func validateOptionValue(key string, value string) error {
 	if key == operation_setting.ChannelTestConcurrencyOptionKey {
 		return operation_setting.ValidateChannelTestConcurrency(value)
 	}
+	if key == "client_disconnect_setting.customer_ids" {
+		return operation_setting.ValidateClientDisconnectCustomerIDsJSON(value)
+	}
 	if key == "error_alert_setting.rules" {
 		return operation_setting.ValidateErrorAlertRulesJSON(value)
 	}
@@ -299,6 +302,13 @@ func UpdateOption(key string, value string) error {
 	}
 	if IsModelPricingOption(key) {
 		return UpdateModelPricingOptions(map[string]string{key: value})
+	}
+	if key == operation_setting.ClientDisconnectAbortAllOptionKey {
+		normalized, err := operation_setting.NormalizeClientDisconnectAbortAll(value)
+		if err != nil {
+			return err
+		}
+		value = normalized
 	}
 	if err := validateOptionValue(key, value); err != nil {
 		return err
@@ -332,6 +342,14 @@ func UpdateOptionsBulk(values map[string]string) error {
 			_, err := UpdatePasskeyDomainOptions(values, false, "")
 			return err
 		}
+	}
+	if value, exists := values[operation_setting.ClientDisconnectAbortAllOptionKey]; exists {
+		normalized, err := operation_setting.NormalizeClientDisconnectAbortAll(value)
+		if err != nil {
+			return err
+		}
+		values = maps.Clone(values)
+		values[operation_setting.ClientDisconnectAbortAllOptionKey] = normalized
 	}
 	for key, value := range values {
 		if err := validateOptionValue(key, value); err != nil {
