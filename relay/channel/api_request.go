@@ -1,6 +1,7 @@
 package channel
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -616,7 +617,32 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 
 	common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
+	// The upstream context is detached from the client so the stream handler can
+	// keep reading for final usage. While a Claude stream still waits for the
+	// response status, nothing has been relayed yet, so a client disconnect
+	// aborts the upstream request instead of waiting for the status.
+	cancelUpstream := context.CancelFunc(func() {})
+	stopClientWatch := func() bool { return true }
+	if info.IsStream && info.RelayFormat == types.RelayFormatClaude {
+		var upstreamCtx context.Context
+		upstreamCtx, cancelUpstream = context.WithCancel(req.Context())
+		stopClientWatch = context.AfterFunc(c.Request.Context(), cancelUpstream)
+		req = req.WithContext(upstreamCtx)
+	}
 	resp, err := relayClient.Do(req)
+	if !stopClientWatch() {
+		cancelUpstream()
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		logger.LogWarn(c, "client disconnected before the upstream response status, upstream request aborted")
+		return nil, types.NewError(fmt.Errorf("%w: %v", ErrClientGoneBeforeResponse, c.Request.Context().Err()), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
+	}
+	if err != nil {
+		cancelUpstream()
+	} else {
+		resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, cancel: cancelUpstream}
+	}
 	if err != nil {
 		if proxyAlias != "" && common2.ProcessShutdownFromContext(c.Request.Context()) == nil {
 			// Connection-level failure only when no usable connection was obtained;
@@ -699,4 +725,21 @@ func newTaskAPIRequest(c *gin.Context, fullRequestURL string, requestBody io.Rea
 		return nil, errors.New("task client request is missing")
 	}
 	return http.NewRequestWithContext(c.Request.Context(), c.Request.Method, fullRequestURL, requestBody)
+}
+
+// ErrClientGoneBeforeResponse reports that the client disconnected while a
+// stream request still waited for the upstream response status, so the
+// upstream request was aborted before anything was relayed.
+var ErrClientGoneBeforeResponse = errors.New("client disconnected before upstream response")
+
+// cancelOnCloseBody releases the upstream request context with the body.
+type cancelOnCloseBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnCloseBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
