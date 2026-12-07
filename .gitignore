@@ -53,3 +53,6 @@ go.work.sum
 
 ARCHITECTURE.md
 tmp/
+
+# Billing reconciliation working data (downloads, exports, analysis scripts).
+/billing/
