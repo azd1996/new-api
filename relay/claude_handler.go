@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/channel/claude"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -328,6 +331,12 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	statusCodeMappingStr := c.GetString("status_code_mapping")
 	var httpResp *http.Response
 	resp, err := adaptor.DoRequest(c, info, requestBody)
+	if errors.Is(err, channel.ErrClientGoneBeforeResponse) {
+		usage := claudeClientGoneBeforeResponseUsage(c, info)
+		cacheSkeletonUsage = usage
+		service.PostTextConsumeQuota(c, info, usage, nil)
+		return nil
+	}
 	if err != nil {
 		return types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)
 	}
@@ -519,4 +528,21 @@ func mergeAnthropicBeta(existing, beta string) string {
 		return beta
 	}
 	return existing + "," + beta
+}
+
+// claudeClientGoneBeforeResponseUsage bills a stream whose client left before
+// the upstream response status arrived. The upstream request was aborted, so
+// no usage was reported: the input is billed from the pre-counted prompt and
+// marked as estimated, and the output is zero.
+func claudeClientGoneBeforeResponseUsage(c *gin.Context, info *relaycommon.RelayInfo) *dto.Usage {
+	info.StreamStatus = relaycommon.NewStreamStatus()
+	info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
+	claudeInfo := &claude.ClaudeResponseInfo{
+		ResponseId: helper.GetResponseID(c),
+		Created:    common.GetTimestamp(),
+		Model:      info.UpstreamModelName,
+		Usage:      &dto.Usage{},
+	}
+	claude.HandleStreamFinalResponse(c, info, claudeInfo)
+	return claudeInfo.Usage
 }
