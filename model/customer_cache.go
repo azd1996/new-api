@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -91,6 +92,15 @@ func GetCustomerClaudeCacheOptimization(customerID string) *CustomerClaudeCacheO
 func GetCustomerSessionIdentity(customerID string) *common.SessionIdentityConfig {
 	if c, ok := getCachedCustomer(customerID); ok {
 		return c.SessionIdentity.Clone()
+	}
+	return nil
+}
+
+// GetCustomerLogHeaders returns a copy of the customer's configured request
+// header names, or nil when the customer has none.
+func GetCustomerLogHeaders(customerID string) []string {
+	if c, ok := getCachedCustomer(customerID); ok && c.LogHeaders != nil {
+		return slices.Clone(c.LogHeaders)
 	}
 	return nil
 }

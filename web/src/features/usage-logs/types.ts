@@ -254,6 +254,9 @@ export interface LogOtherData {
     downstream_request_id?: string
     customer_id?: string
     customer_name?: string
+    // Admin-configured downstream request headers recorded with each log,
+    // keyed by lowercased header name.
+    request_headers?: Record<string, string>
   }
   // Legacy (pre-column) downstream trace-tag storage: older app versions wrote
   // these at the top level of `other`; read as a fallback for old logs.

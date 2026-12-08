@@ -632,9 +632,26 @@ func attachProcessShutdownOther(c *gin.Context, other *LogOther) {
 	}
 }
 
+// appendRequestHeaders records the customer's configured downstream request
+// headers on the log's admin tier, keyed by lowercased header names. Raw
+// header values stay admin-only because a configured header may carry
+// sensitive material.
+func appendRequestHeaders(c *gin.Context, other *LogOther) {
+	if c == nil || c.Request == nil || other == nil {
+		return
+	}
+	customerID, _ := common.CustomerFromContext(c)
+	values := logRequestHeaderValues(GetCustomerLogHeaders(customerID), c.Request.Header)
+	if len(values) == 0 {
+		return
+	}
+	other.SetAdmin("request_headers", values)
+}
+
 func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string, tokenName string, content string, tokenId int, useTimeSeconds int,
 	isStream bool, group string, other *LogOther) {
 	logger.LogInfo(c, common.LogText("record error log: userId=%d, channelId=%d, modelName=%s, tokenName=%s, content=%s", userId, channelId, modelName, tokenName, common.LocalLogPreview(content)))
+	appendRequestHeaders(c, other)
 	username := c.GetString("username")
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
@@ -745,6 +762,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		return
 	}
 	logger.LogInfo(c, common.LogText("record consume log: userId=%d, params=%s", userId, common.GetJsonString(params)))
+	appendRequestHeaders(c, params.Other)
 	username := c.GetString("username")
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)

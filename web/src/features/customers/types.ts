@@ -130,6 +130,7 @@ export const customerSchema = z.object({
     .transform((value) => value ?? false),
   claude_cache_optimization: claudeCacheOptimizationSchema.nullish(),
   session_identity: sessionIdentitySchema.nullish(),
+  log_headers: z.array(z.string()).nullish(),
   session_routing_model_prefixes: z.record(z.string(), z.boolean()).nullish(),
 })
 
@@ -176,6 +177,7 @@ export interface CustomerFormData {
   reject_rectification?: boolean
   claude_cache_optimization?: ClaudeCacheOptimization
   session_identity?: SessionIdentity
+  log_headers?: string[]
   session_routing_model_prefixes?: Record<string, boolean>
 }
 

@@ -93,6 +93,7 @@ export function getCustomerFormSchema(t: TFunction) {
       })
       .nullable(),
     session_identity: sessionIdentity.nullable(),
+    log_headers: z.string(),
     session_routing_model_prefixes: z.record(z.string(), z.boolean()),
   })
 }
@@ -113,6 +114,7 @@ export const CUSTOMER_FORM_DEFAULT_VALUES: CustomerFormValues = {
   reject_rectification: false,
   claude_cache_optimization: null,
   session_identity: null,
+  log_headers: '',
   session_routing_model_prefixes: {},
 }
 
@@ -135,6 +137,15 @@ export function transformFormDataToPayload(
     prefixDiscounts[prefix] = row.discount
   }
 
+  const logHeaders = [
+    ...new Set(
+      data.log_headers
+        .split('\n')
+        .map((name) => name.trim().toLowerCase())
+        .filter((name) => name !== '')
+    ),
+  ]
+
   return {
     customer_id: data.customer_id.trim(),
     name: data.name,
@@ -147,6 +158,7 @@ export function transformFormDataToPayload(
     ...(data.session_identity
       ? { session_identity: data.session_identity }
       : {}),
+    log_headers: logHeaders,
     session_routing_model_prefixes: data.session_routing_model_prefixes,
   }
 }
@@ -174,6 +186,7 @@ export function transformCustomerToFormDefaults(
     session_identity: customer.session_identity
       ? sessionIdentitySchema.parse(customer.session_identity)
       : null,
+    log_headers: (customer.log_headers ?? []).join('\n'),
     session_routing_model_prefixes:
       customer.session_routing_model_prefixes ?? {},
   }

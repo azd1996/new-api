@@ -27,17 +27,22 @@ type Customer struct {
 	// gpt / gemini / grok) to its discount; a model takes the longest matching
 	// prefix. PrefixDiscounts is the serialized JSON persisted to the DB and
 	// PrefixDiscountMap its decoded form used by the API and cache.
-	DefaultDiscount                 float64                          `json:"default_discount"`
-	PrefixDiscounts                 string                           `json:"-" gorm:"type:text"`
-	PrefixDiscountMap               map[string]float64               `json:"prefix_discounts" gorm:"-"`
-	CreatedTime                     int64                            `json:"created_time" gorm:"bigint"`
-	UpdatedTime                     int64                            `json:"updated_time" gorm:"bigint"`
-	ClaudeCacheOptimizationJSON     string                           `json:"-" gorm:"column:claude_cache_optimization_json;type:text"`
-	ClaudeCacheOptimization         *CustomerClaudeCacheOptimization `json:"claude_cache_optimization" gorm:"-"`
-	SessionIdentityJSON             string                           `json:"-" gorm:"column:session_identity_json;type:text"`
-	SessionIdentity                 *common.SessionIdentityConfig    `json:"session_identity" gorm:"-"`
-	SessionRoutingModelPrefixesJSON string                           `json:"-" gorm:"column:session_routing_model_prefixes_json;type:text"`
-	SessionRoutingModelPrefixes     map[string]bool                  `json:"session_routing_model_prefixes" gorm:"-"`
+	DefaultDiscount             float64                          `json:"default_discount"`
+	PrefixDiscounts             string                           `json:"-" gorm:"type:text"`
+	PrefixDiscountMap           map[string]float64               `json:"prefix_discounts" gorm:"-"`
+	CreatedTime                 int64                            `json:"created_time" gorm:"bigint"`
+	UpdatedTime                 int64                            `json:"updated_time" gorm:"bigint"`
+	ClaudeCacheOptimizationJSON string                           `json:"-" gorm:"column:claude_cache_optimization_json;type:text"`
+	ClaudeCacheOptimization     *CustomerClaudeCacheOptimization `json:"claude_cache_optimization" gorm:"-"`
+	SessionIdentityJSON         string                           `json:"-" gorm:"column:session_identity_json;type:text"`
+	SessionIdentity             *common.SessionIdentityConfig    `json:"session_identity" gorm:"-"`
+	LogHeadersJSON              string                           `json:"-" gorm:"column:log_headers_json;type:text"`
+	// LogHeaders names downstream request headers whose values are recorded in
+	// usage and error logs. A nil slice means "not configured" (legacy
+	// clients omit the field); an empty non-nil slice clears the setting.
+	LogHeaders                      []string        `json:"log_headers,omitempty" gorm:"-"`
+	SessionRoutingModelPrefixesJSON string          `json:"-" gorm:"column:session_routing_model_prefixes_json;type:text"`
+	SessionRoutingModelPrefixes     map[string]bool `json:"session_routing_model_prefixes" gorm:"-"`
 }
 
 // CustomerClaudeCacheOptimization overrides all five global rules when non-nil.
@@ -131,6 +136,15 @@ func (c *Customer) hydrate() {
 		}
 		c.SessionIdentity = config.Clone()
 	}
+	c.LogHeaders = nil
+	if strings.TrimSpace(c.LogHeadersJSON) != "" {
+		var headers []string
+		if err := common.UnmarshalJsonStr(c.LogHeadersJSON, &headers); err != nil {
+			common.SysError("failed to parse customer log headers: " + err.Error())
+		} else {
+			c.LogHeaders = normalizeLogRequestHeaderNames(headers)
+		}
+	}
 	c.SessionRoutingModelPrefixes = map[string]bool{}
 	if strings.TrimSpace(c.SessionRoutingModelPrefixesJSON) != "" {
 		var raw map[string]bool
@@ -182,6 +196,23 @@ func (c *Customer) serialize() error {
 			return err
 		}
 		c.SessionIdentityJSON = string(b)
+	}
+	c.LogHeadersJSON = ""
+	if c.LogHeaders != nil {
+		headers := normalizeLogRequestHeaderNames(c.LogHeaders)
+		if err := validateLogRequestHeaderNames(headers); err != nil {
+			return err
+		}
+		c.LogHeaders = headers
+		if headers == nil {
+			c.LogHeadersJSON = "[]"
+		} else {
+			b, err := common.Marshal(headers)
+			if err != nil {
+				return err
+			}
+			c.LogHeadersJSON = string(b)
+		}
 	}
 	clean := map[string]float64{}
 	for prefix, d := range c.PrefixDiscountMap {
@@ -309,6 +340,9 @@ func (c *Customer) Update() error {
 	}
 	if c.SessionIdentity != nil {
 		columns = append(columns, "session_identity_json")
+	}
+	if c.LogHeaders != nil {
+		columns = append(columns, "log_headers_json")
 	}
 	if c.SessionRoutingModelPrefixes != nil {
 		columns = append(columns, "session_routing_model_prefixes_json")

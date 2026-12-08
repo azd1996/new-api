@@ -26,6 +26,7 @@ import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   SideDrawerSection,
+  SideDrawerSectionHeader,
   sideDrawerContentClassName,
   sideDrawerFooterClassName,
   sideDrawerFormClassName,
@@ -52,6 +53,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { handleServerError } from '@/lib/handle-server-error'
 import { createServerError } from '@/lib/server-error-message'
 
@@ -347,6 +349,32 @@ export function CustomersMutateDrawer(props: CustomersMutateDrawerProps) {
                       <FormLabel>{t('Remark')}</FormLabel>
                       <FormControl>
                         <Input {...field} placeholder={t('Optional note')} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </SideDrawerSection>
+              <SideDrawerSection>
+                <SideDrawerSectionHeader
+                  title={t('Record request headers')}
+                  description={t(
+                    'Enter one downstream request header name per line. Values are recorded in the admin-only section of usage and error logs, keyed in lowercase.'
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name='log_headers'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Request header names')}</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          rows={4}
+                          placeholder={'x-claude-code-session-id\nx-session-id'}
+                          className='font-mono text-xs'
+                          {...field}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

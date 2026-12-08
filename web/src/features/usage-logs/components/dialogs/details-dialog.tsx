@@ -887,6 +887,20 @@ export function DetailsDialog(props: DetailsDialogProps) {
               />
             )}
 
+          {props.isAdmin && adminInfo?.request_headers && (
+            <DetailRow
+              label={t('Request Headers')}
+              value={
+                <span className='whitespace-pre-line'>
+                  {Object.entries(adminInfo.request_headers)
+                    .map(([name, value]) => `${name}: ${value}`)
+                    .join('\n')}
+                </span>
+              }
+              mono
+            />
+          )}
+
           {props.isAdmin && props.log.channel > 0 && (
             <DetailRow
               label={t('Channel')}
