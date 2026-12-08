@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Plus, Trash2 } from 'lucide-react'
-import { useFormContext, useWatch } from 'react-hook-form'
+import { useFieldArray, useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -145,200 +145,10 @@ export function CustomerSessionIdentity(props: CustomerSessionIdentityProps) {
                 />
               </div>
 
-              <div className='space-y-2'>
-                <div className='flex items-center justify-between'>
-                  <Label>{t('Extraction sources')}</Label>
-                  <Button
-                    type='button'
-                    variant='outline'
-                    size='sm'
-                    onClick={() =>
-                      setPolicy({
-                        ...policy,
-                        sources: [
-                          ...policy.sources,
-                          createDefaultSessionIdentitySource(),
-                        ],
-                      })
-                    }
-                  >
-                    <Plus className='mr-1 h-3 w-3' />
-                    {t('Add source')}
-                  </Button>
-                </div>
-                <p className='text-muted-foreground text-xs'>
-                  {t(
-                    'Sources are tried in order. The first non-empty value wins.'
-                  )}
-                </p>
-                {policy.sources.length === 0 && (
-                  <p className='text-muted-foreground text-sm'>
-                    {t('No extraction sources configured.')}
-                  </p>
-                )}
-                {policy.sources.map((source, index) => (
-                  <div
-                    key={`${source.type}:${source.key}:${source.path}:${source.pattern}:${source.json_string_field}:${source.capture_group}`}
-                    className='space-y-2 rounded-md border p-3'
-                  >
-                    <div className='flex items-center gap-2'>
-                      <NativeSelect
-                        value={source.type}
-                        aria-label={t('Source type')}
-                        className='min-w-0 flex-1'
-                        onChange={(event) =>
-                          updateSource(index, {
-                            type: event.target
-                              .value as SessionIdentitySource['type'],
-                          })
-                        }
-                      >
-                        {SESSION_IDENTITY_SOURCE_TYPES.map((type) => (
-                          <NativeSelectOption key={type} value={type}>
-                            {t(type)}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                      <Button
-                        type='button'
-                        variant='ghost'
-                        size='icon'
-                        aria-label={t('Remove source')}
-                        onClick={() =>
-                          setPolicy({
-                            ...policy,
-                            sources: policy.sources.filter(
-                              (_, sourceIndex) => sourceIndex !== index
-                            ),
-                          })
-                        }
-                      >
-                        <Trash2 className='text-destructive h-4 w-4' />
-                      </Button>
-                    </div>
-                    {source.type === 'request_header' && (
-                      <div className='space-y-1'>
-                        <Label htmlFor={`source-${index}-key`}>
-                          {t('Header name')}
-                        </Label>
-                        <Input
-                          id={`source-${index}-key`}
-                          value={source.key}
-                          placeholder='x-claude-code-session-id'
-                          onChange={(event) =>
-                            updateSource(index, { key: event.target.value })
-                          }
-                        />
-                      </div>
-                    )}
-                    {(source.type === 'gjson' || source.type === 'regex') && (
-                      <div className='space-y-1'>
-                        <Label htmlFor={`source-${index}-path`}>
-                          {t('Field path')}
-                        </Label>
-                        <Input
-                          id={`source-${index}-path`}
-                          value={source.path}
-                          placeholder='system.0.text'
-                          onChange={(event) =>
-                            updateSource(index, { path: event.target.value })
-                          }
-                        />
-                      </div>
-                    )}
-                    {(source.type === 'metadata_user_id' ||
-                      source.type === 'gjson') && (
-                      <div className='space-y-1'>
-                        <Label htmlFor={`source-${index}-json-field`}>
-                          {t('Inner JSON field (optional)')}
-                        </Label>
-                        <Input
-                          id={`source-${index}-json-field`}
-                          value={source.json_string_field}
-                          placeholder='session_id'
-                          onChange={(event) =>
-                            updateSource(index, {
-                              json_string_field: event.target.value,
-                            })
-                          }
-                        />
-                      </div>
-                    )}
-                    {source.type === 'regex' && (
-                      <div className='grid gap-2 sm:grid-cols-[1fr_7rem]'>
-                        <div className='space-y-1'>
-                          <Label htmlFor={`source-${index}-pattern`}>
-                            {t('Pattern')}
-                          </Label>
-                          <Input
-                            id={`source-${index}-pattern`}
-                            value={source.pattern}
-                            placeholder='^\\[([^\\]]+)-fixed-\\d+\\]'
-                            onChange={(event) =>
-                              updateSource(index, {
-                                pattern: event.target.value,
-                              })
-                            }
-                          />
-                        </div>
-                        <div className='space-y-1'>
-                          <Label htmlFor={`source-${index}-capture`}>
-                            {t('Capture group')}
-                          </Label>
-                          <Input
-                            id={`source-${index}-capture`}
-                            type='number'
-                            min={0}
-                            value={source.capture_group}
-                            onChange={(event) =>
-                              updateSource(index, {
-                                capture_group:
-                                  Number.parseInt(event.target.value, 10) || 0,
-                              })
-                            }
-                          />
-                        </div>
-                      </div>
-                    )}
-                    <div className='space-y-2'>
-                      <div className='flex items-center gap-2'>
-                        <Switch
-                          id={`source-${index}-override-validation`}
-                          checked={source.value_regex !== undefined}
-                          onCheckedChange={(checked) =>
-                            updateSource(index, {
-                              value_regex: checked
-                                ? policy.value_regex
-                                : undefined,
-                            })
-                          }
-                        />
-                        <Label htmlFor={`source-${index}-override-validation`}>
-                          {t('Override value validation')}
-                        </Label>
-                      </div>
-                      {source.value_regex !== undefined && (
-                        <div className='space-y-1'>
-                          <Label htmlFor={`source-${index}-value-regex`}>
-                            {t(
-                              'Source validation regex (empty disables validation)'
-                            )}
-                          </Label>
-                          <Input
-                            id={`source-${index}-value-regex`}
-                            value={source.value_regex}
-                            onChange={(event) =>
-                              updateSource(index, {
-                                value_regex: event.target.value,
-                              })
-                            }
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <SessionIdentitySources
+                policy={policy}
+                updateSource={updateSource}
+              />
 
               <div className='grid gap-3 sm:grid-cols-2'>
                 <div className='space-y-1'>
@@ -465,5 +275,209 @@ export function CustomerSessionIdentity(props: CustomerSessionIdentityProps) {
         customerId={props.customerId}
       />
     </>
+  )
+}
+
+type SessionIdentitySourcesProps = {
+  policy: NonNullable<CustomerFormValues['session_identity']>
+  updateSource: (index: number, patch: Partial<SessionIdentitySource>) => void
+}
+
+/**
+ * Rendered only while a custom session identity policy exists. Keeping
+ * useFieldArray in this component avoids materializing an empty
+ * `session_identity` object for customers that should inherit the default.
+ */
+function SessionIdentitySources(props: SessionIdentitySourcesProps) {
+  const { t } = useTranslation()
+  const form = useFormContext<CustomerFormValues>()
+  const sourceArray = useFieldArray({
+    control: form.control,
+    name: 'session_identity.sources',
+  })
+  const policy = props.policy
+  const updateSource = props.updateSource
+
+  return (
+    <div className='space-y-2'>
+      <div className='flex items-center justify-between'>
+        <Label>{t('Extraction sources')}</Label>
+        <Button
+          type='button'
+          variant='outline'
+          size='sm'
+          onClick={() =>
+            sourceArray.append(createDefaultSessionIdentitySource())
+          }
+        >
+          <Plus className='mr-1 h-3 w-3' />
+          {t('Add source')}
+        </Button>
+      </div>
+      <p className='text-muted-foreground text-xs'>
+        {t('Sources are tried in order. The first non-empty value wins.')}
+      </p>
+      {policy.sources.length === 0 && (
+        <p className='text-muted-foreground text-sm'>
+          {t('No extraction sources configured.')}
+        </p>
+      )}
+      {sourceArray.fields.map((field, index) => {
+        const source = policy.sources[index]
+        if (!source) return null
+        return (
+          <div key={field.id} className='space-y-2 rounded-md border p-3'>
+            <div className='flex items-center gap-2'>
+              <NativeSelect
+                value={source.type}
+                aria-label={t('Source type')}
+                className='min-w-0 flex-1'
+                onChange={(event) =>
+                  updateSource(index, {
+                    type: event.target.value as SessionIdentitySource['type'],
+                  })
+                }
+              >
+                {SESSION_IDENTITY_SOURCE_TYPES.map((type) => (
+                  <NativeSelectOption key={type} value={type}>
+                    {t(type)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <Button
+                type='button'
+                variant='ghost'
+                size='icon'
+                aria-label={t('Remove source')}
+                onClick={() => sourceArray.remove(index)}
+              >
+                <Trash2 className='text-destructive h-4 w-4' />
+              </Button>
+            </div>
+            {source.type === 'request_header' && (
+              <div className='space-y-1'>
+                <Label htmlFor={`source-${index}-key`}>
+                  {t('Header names')}
+                </Label>
+                <Input
+                  id={`source-${index}-key`}
+                  value={source.key}
+                  placeholder='x-claude-code-session-id, x-session-id'
+                  onChange={(event) =>
+                    updateSource(index, { key: event.target.value })
+                  }
+                />
+                <p className='text-muted-foreground text-xs'>
+                  {t(
+                    'Comma-separated. The first header present and non-empty wins.'
+                  )}
+                </p>
+              </div>
+            )}
+            {(source.type === 'gjson' || source.type === 'regex') && (
+              <div className='space-y-1'>
+                <Label htmlFor={`source-${index}-path`}>
+                  {t('Field path')}
+                </Label>
+                <Input
+                  id={`source-${index}-path`}
+                  value={source.path}
+                  placeholder='system.0.text'
+                  onChange={(event) =>
+                    updateSource(index, { path: event.target.value })
+                  }
+                />
+              </div>
+            )}
+            {(source.type === 'metadata_user_id' ||
+              source.type === 'gjson') && (
+              <div className='space-y-1'>
+                <Label htmlFor={`source-${index}-json-field`}>
+                  {t('Inner JSON field (optional)')}
+                </Label>
+                <Input
+                  id={`source-${index}-json-field`}
+                  value={source.json_string_field}
+                  placeholder='session_id'
+                  onChange={(event) =>
+                    updateSource(index, {
+                      json_string_field: event.target.value,
+                    })
+                  }
+                />
+              </div>
+            )}
+            {source.type === 'regex' && (
+              <div className='grid gap-2 sm:grid-cols-[1fr_7rem]'>
+                <div className='space-y-1'>
+                  <Label htmlFor={`source-${index}-pattern`}>
+                    {t('Pattern')}
+                  </Label>
+                  <Input
+                    id={`source-${index}-pattern`}
+                    value={source.pattern}
+                    placeholder='^\\[([^\\]]+)-fixed-\\d+\\]'
+                    onChange={(event) =>
+                      updateSource(index, {
+                        pattern: event.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className='space-y-1'>
+                  <Label htmlFor={`source-${index}-capture`}>
+                    {t('Capture group')}
+                  </Label>
+                  <Input
+                    id={`source-${index}-capture`}
+                    type='number'
+                    min={0}
+                    value={source.capture_group}
+                    onChange={(event) =>
+                      updateSource(index, {
+                        capture_group:
+                          Number.parseInt(event.target.value, 10) || 0,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            )}
+            <div className='space-y-2'>
+              <div className='flex items-center gap-2'>
+                <Switch
+                  id={`source-${index}-override-validation`}
+                  checked={source.value_regex !== undefined}
+                  onCheckedChange={(checked) =>
+                    updateSource(index, {
+                      value_regex: checked ? policy.value_regex : undefined,
+                    })
+                  }
+                />
+                <Label htmlFor={`source-${index}-override-validation`}>
+                  {t('Override value validation')}
+                </Label>
+              </div>
+              {source.value_regex !== undefined && (
+                <div className='space-y-1'>
+                  <Label htmlFor={`source-${index}-value-regex`}>
+                    {t('Source validation regex (empty disables validation)')}
+                  </Label>
+                  <Input
+                    id={`source-${index}-value-regex`}
+                    value={source.value_regex}
+                    onChange={(event) =>
+                      updateSource(index, {
+                        value_regex: event.target.value,
+                      })
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </div>
   )
 }

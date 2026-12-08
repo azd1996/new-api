@@ -57,7 +57,9 @@ const maxSessionIdentityGJSONBytes = 1 << 20
 // SessionIdentitySource describes one place a session id can be extracted from.
 type SessionIdentitySource struct {
 	Type string `json:"type"`
-	// Key names the header for request_header sources.
+	// Key names the request header for request_header sources. Multiple names
+	// may be listed, separated by commas or newlines; the first one that is
+	// present and non-empty wins.
 	Key string `json:"key,omitempty"`
 	// Path is the gjson path for gjson/regex sources.
 	Path string `json:"path,omitempty"`
@@ -201,8 +203,8 @@ func extractJSONStringField(value, field string) string {
 func sessionIdentitySourceLabel(source SessionIdentitySource) string {
 	switch source.Type {
 	case SessionIdentitySourceHeader:
-		if source.Key != "" {
-			return SessionIdentitySourceHeader + "(" + source.Key + ")"
+		if keys := splitSessionIdentityHeaderKeys(source.Key); len(keys) > 0 {
+			return SessionIdentitySourceHeader + "(" + strings.Join(keys, ", ") + ")"
 		}
 	case SessionIdentitySourceGjson, SessionIdentitySourceRegex:
 		if source.Path != "" {
@@ -212,6 +214,25 @@ func sessionIdentitySourceLabel(source SessionIdentitySource) string {
 		return SessionIdentitySourceClientMetadata
 	}
 	return source.Type
+}
+
+// splitSessionIdentityHeaderKeys splits a request_header source's key list
+// into individual header names. Names may be separated by commas or
+// newlines; surrounding whitespace is trimmed and empty entries are dropped.
+func splitSessionIdentityHeaderKeys(key string) []string {
+	if key == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(key, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r'
+	})
+	keys := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			keys = append(keys, part)
+		}
+	}
+	return keys
 }
 
 // ExtractSessionIdentity walks the configured sources in order and returns the
@@ -230,8 +251,13 @@ func ExtractSessionIdentity(cfg *SessionIdentityConfig, body []byte, headers htt
 				value = extractJSONStringField(strings.TrimSpace(res.String()), source.JSONStringField)
 			}
 		case SessionIdentitySourceHeader:
-			if source.Key != "" && headers != nil {
-				value = strings.TrimSpace(headers.Get(source.Key))
+			if headers != nil {
+				for _, headerKey := range splitSessionIdentityHeaderKeys(source.Key) {
+					value = strings.TrimSpace(headers.Get(headerKey))
+					if value != "" {
+						break
+					}
+				}
 			}
 		case SessionIdentitySourceGjson:
 			res := gjson.GetBytes(body, source.Path)

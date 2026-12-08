@@ -143,6 +143,78 @@ it('customizes and saves an enabled regex source with default policies', async (
   })
 })
 
+it('adds and removes extraction sources without duplicating or resurrecting them', async () => {
+  const user = userEvent.setup()
+  const onSave = vi.fn()
+  render(<SessionIdentityForm onSave={onSave} />)
+
+  await user.click(
+    screen.getByRole('button', { name: 'Customize session identity' })
+  )
+  await user.click(screen.getByRole('switch', { name: 'Enable extraction' }))
+
+  const addButton = screen.getByRole('button', { name: 'Add source' })
+  await user.click(addButton)
+  await user.click(addButton)
+  await user.click(addButton)
+  expect(screen.getAllByLabelText('Source type')).toHaveLength(3)
+
+  const patterns = screen.getAllByLabelText('Pattern')
+  fireEvent.change(patterns[0], { target: { value: 'one' } })
+  fireEvent.change(patterns[1], { target: { value: 'two' } })
+  fireEvent.change(patterns[2], { target: { value: 'three' } })
+
+  const removeButtons = screen.getAllByRole('button', { name: 'Remove source' })
+  await user.click(removeButtons[1])
+  expect(screen.getAllByLabelText('Source type')).toHaveLength(2)
+
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+  expect(onSave.mock.calls[0][0]).toMatchObject({
+    session_identity: {
+      sources: [
+        { type: 'regex', pattern: 'one' },
+        { type: 'regex', pattern: 'three' },
+      ],
+    },
+  })
+})
+
+it('accepts a comma-separated request header list in a single source', async () => {
+  const user = userEvent.setup()
+  const onSave = vi.fn()
+  render(<SessionIdentityForm onSave={onSave} />)
+
+  await user.click(
+    screen.getByRole('button', { name: 'Customize session identity' })
+  )
+  await user.click(screen.getByRole('switch', { name: 'Enable extraction' }))
+  await user.click(screen.getByRole('button', { name: 'Add source' }))
+  await user.selectOptions(
+    screen.getByLabelText('Source type'),
+    'request_header'
+  )
+
+  const headerNames = screen.getByLabelText('Header names')
+  expect(headerNames).toHaveValue('')
+  fireEvent.change(headerNames, {
+    target: { value: 'x-claude-code-session-id, x-session-id' },
+  })
+
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+  expect(onSave.mock.calls[0][0]).toMatchObject({
+    session_identity: {
+      sources: [
+        {
+          type: 'request_header',
+          key: 'x-claude-code-session-id, x-session-id',
+        },
+      ],
+    },
+  })
+})
+
 it('saves an explicit empty validation override and the system prefix preference', async () => {
   const user = userEvent.setup()
   const onSave = vi.fn()
@@ -276,7 +348,7 @@ it('hydrates a saved configuration and preserves it when other fields change', a
 
   const enabled = screen.getByRole('switch', { name: 'Enable extraction' })
   expect(enabled).toBeChecked()
-  expect(screen.getByLabelText('Header name')).toHaveValue('x-session-id')
+  expect(screen.getByLabelText('Header names')).toHaveValue('x-session-id')
 
   await user.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))

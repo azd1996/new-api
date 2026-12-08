@@ -341,3 +341,31 @@ func TestSessionIdentityConfigClone(t *testing.T) {
 	assert.False(t, (&SessionIdentityConfig{}).Matches("claude-x"))
 	assert.True(t, (&SessionIdentityConfig{Enabled: true}).Matches("claude-x"))
 }
+
+func TestSessionIdentityHeaderSourceList(t *testing.T) {
+	cfg := &SessionIdentityConfig{
+		Enabled: true,
+		Sources: []SessionIdentitySource{{
+			Type: SessionIdentitySourceHeader,
+			Key:  " x-first-header , x-second-header\n x-third-header ",
+		}},
+	}
+
+	headers := http.Header{}
+	value, source := ExtractSessionIdentity(cfg, nil, headers)
+	assert.Empty(t, value)
+	assert.Empty(t, source)
+
+	headers.Set("x-third-header", "third")
+	value, source = ExtractSessionIdentity(cfg, nil, headers)
+	assert.Equal(t, "third", value)
+	assert.Equal(t, "request_header(x-first-header, x-second-header, x-third-header)", source)
+
+	headers.Set("x-second-header", "second")
+	value, _ = ExtractSessionIdentity(cfg, nil, headers)
+	assert.Equal(t, "second", value)
+
+	headers.Set("x-first-header", "first")
+	value, _ = ExtractSessionIdentity(cfg, nil, headers)
+	assert.Equal(t, "first", value)
+}
