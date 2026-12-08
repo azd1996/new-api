@@ -58,7 +58,7 @@ func newPrecommitGuard(info *relaycommon.RelayInfo, statusCode int) *precommitGu
 		statusCode: statusCode,
 		maxChunks:  precommitChunks(info),
 	}
-	if info == nil || info.ChannelMeta == nil || len(service.EffectiveRetryOverrideRules(info.ChannelSetting)) == 0 {
+	if info == nil || info.ChannelMeta == nil || !info.AllowsRectification() || len(service.EffectiveRetryOverrideRules(info.ChannelSetting)) == 0 {
 		g.committed = true
 	}
 	return g
@@ -114,7 +114,7 @@ func (g *precommitGuard) finish(process func(string)) {
 // so the body passes through to the client instead of being dropped. Returns nil
 // when there is nothing to do.
 func retryBodyGuardError(info *relaycommon.RelayInfo, statusCode int, body []byte) *types.NewAPIError {
-	if info == nil || info.ChannelMeta == nil {
+	if info == nil || info.ChannelMeta == nil || !info.AllowsRectification() {
 		return nil
 	}
 	ops := service.EffectiveRetryOverrideRules(info.ChannelSetting)

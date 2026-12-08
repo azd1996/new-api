@@ -53,6 +53,9 @@ func (s *requestKeyRenameState) apply(c *gin.Context, info *relaycommon.RelayInf
 	if format == types.RelayFormatOpenAIRealtime || !strings.HasPrefix(c.Request.Header.Get("Content-Type"), "application/json") {
 		return nil
 	}
+	if !info.AllowsRectification() {
+		return nil
+	}
 	setting, _ := common.GetContextKeyType[dto.ChannelSettings](c, constant.ContextKeyChannelSetting)
 	rules := service.ResolveRequestKeyRenameRules(setting, info.OriginModelName)
 	if len(rules) == 0 {

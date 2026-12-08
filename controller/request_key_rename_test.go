@@ -478,3 +478,33 @@ func TestRequestKeyRenameSynchronizesRequestState(t *testing.T) {
 		})
 	}
 }
+
+// A customer that opted out of rectification must not have its request keys
+// renamed, even when the channel configures rules.
+func TestRequestKeyRenameSkipsRectificationOptOut(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	body := `{"model":"review-model","messages":[{"role":"user","content":"hello"}],"stream":true}`
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	common.SetContextKey(ctx, constant.ContextKeyOriginalModel, "review-model")
+	common.SetContextKey(ctx, constant.ContextKeyChannelSetting, dto.ChannelSettings{
+		RequestKeyRename: []dto.RequestKeyRenameRule{{Keys: map[string]string{"stream": "streaming"}}},
+	})
+	defer common.CleanupBodyStorage(ctx)
+	request, err := helper.GetAndValidateRequest(ctx, types.RelayFormatOpenAI)
+	require.NoError(t, err)
+	info, err := relaycommon.GenRelayInfo(ctx, types.RelayFormatOpenAI, request, nil)
+	require.NoError(t, err)
+	info.CustomerRejectsRectification = true
+	state := &requestKeyRenameState{}
+	defer state.restore(ctx, info)
+
+	require.Nil(t, state.apply(ctx, info, types.RelayFormatOpenAI))
+	assert.Empty(t, info.RequestKeyRenameAudit)
+	storage, err := common.GetBodyStorage(ctx)
+	require.NoError(t, err)
+	stored, err := storage.Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, body, string(stored), "the request body must stay byte-for-byte untouched")
+}

@@ -122,6 +122,12 @@ export const customerSchema = z.object({
   prefix_discounts: z.record(z.string(), z.number()), // model-name prefix -> multiplier
   created_time: z.number(),
   updated_time: z.number(),
+  // True when the customer opted out of channel-level request/response
+  // rectification. Absent/null (legacy customers) means accepted.
+  reject_rectification: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? false),
   claude_cache_optimization: claudeCacheOptimizationSchema.nullish(),
   session_identity: sessionIdentitySchema.nullish(),
   session_routing_model_prefixes: z.record(z.string(), z.boolean()).nullish(),
@@ -167,6 +173,7 @@ export interface CustomerFormData {
   name: string
   remark: string
   prefix_discounts: Record<string, number>
+  reject_rectification?: boolean
   claude_cache_optimization?: ClaudeCacheOptimization
   session_identity?: SessionIdentity
   session_routing_model_prefixes?: Record<string, boolean>

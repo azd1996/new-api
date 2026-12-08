@@ -25,6 +25,7 @@ const customer: Customer = {
   name: 'Test customer',
   remark: '',
   prefix_discounts: {},
+  reject_rectification: false,
   created_time: 0,
   updated_time: 0,
 }

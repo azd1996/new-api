@@ -116,7 +116,8 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					require.True(t, sessionIdentityColumnFound, "session identity must be stored in a real TEXT column")
 					configured := &Customer{
 						CustomerId: "configured-customer", Name: "Configured",
-						PrefixDiscountMap: map[string]float64{"claude": 0.9},
+						RejectRectification: common.GetPointer(true),
+						PrefixDiscountMap:   map[string]float64{"claude": 0.9},
 						ClaudeCacheOptimization: &CustomerClaudeCacheOptimization{
 							ForceExtendedTTL: CustomerClaudeCacheOptimizationRule{
 								Enabled: true, ModelPrefixes: []string{"claude-sonnet"},
@@ -151,11 +152,20 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					require.NoError(t, err)
 					assert.Nil(t, old.ClaudeCacheOptimization)
 					assert.Nil(t, old.SessionIdentity)
+					if old.RejectRectification != nil {
+						assert.False(t, *old.RejectRectification, "legacy rows must default to accepting rectification")
+					}
+					assert.False(t, CustomerRejectsRectification(legacy.CustomerId))
+					assert.False(t, CustomerRejectsRectification("missing-rectification-customer"))
+					assert.False(t, CustomerRejectsRectification(""))
 					assert.Equal(t, map[string]float64{"claude": 0.8, "gpt": 1}, old.PrefixDiscountMap)
 					stored, err := GetCustomerById(configured.Id)
 					require.NoError(t, err)
 					assert.Equal(t, configured.ClaudeCacheOptimization, stored.ClaudeCacheOptimization)
 					assert.Equal(t, configured.SessionIdentity, stored.SessionIdentity)
+					require.NotNil(t, stored.RejectRectification)
+					assert.True(t, *stored.RejectRectification)
+					assert.True(t, CustomerRejectsRectification(configured.CustomerId))
 					assert.Equal(t, configured.SessionIdentity, GetCustomerSessionIdentity(configured.CustomerId))
 					assert.Nil(t, GetCustomerSessionIdentity("missing-session-identity-customer"))
 					// The cached configuration must be a private copy.
@@ -240,10 +250,16 @@ func TestCustomerClaudeCacheOptimizationPersistence(t *testing.T) {
 	require.NoError(t, update.Update())
 	assert.True(t, CustomerSessionRoutingEnabledForModel(customer.CustomerId, "routing-model"))
 
+	// The rectification opt-out persists and is served by the customer cache.
+	update.RejectRectification = common.GetPointer(true)
+	require.NoError(t, update.Update())
+	assert.True(t, CustomerRejectsRectification(customer.CustomerId))
+
 	// An old API payload omits the new field but still updates ordinary fields.
 	legacy := &Customer{Id: customer.Id, CustomerId: customer.CustomerId, Name: "legacy update"}
 	require.NoError(t, legacy.Update())
 	assert.True(t, CustomerSessionRoutingEnabledForModel(customer.CustomerId, "routing-model"), "omitted legacy field must preserve the explicit customer setting")
+	assert.True(t, CustomerRejectsRectification(customer.CustomerId), "omitted legacy field must preserve the explicit customer setting")
 	preserved, err := GetCustomerById(customer.Id)
 	require.NoError(t, err)
 	assert.Equal(t, "legacy update", preserved.Name)
@@ -283,6 +299,11 @@ func TestCustomerClaudeCacheOptimizationPersistence(t *testing.T) {
 	assert.Equal(t, legacy.SessionIdentity, preservedIdentity.SessionIdentity)
 	assert.Equal(t, "omit session identity", preservedIdentity.Name)
 	assert.Nil(t, GetCustomerSessionIdentity("no-such-session-identity-customer"))
+
+	// An explicit false re-enables rectification.
+	legacy.RejectRectification = common.GetPointer(false)
+	require.NoError(t, legacy.Update())
+	assert.False(t, CustomerRejectsRectification(customer.CustomerId))
 
 	// Stored four-rule configurations keep their behavior with the fifth absent.
 	require.NoError(t, DB.Model(&Customer{}).Where("id = ?", customer.Id).

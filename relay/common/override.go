@@ -203,6 +203,11 @@ func buildLegacyParamOverride(paramOverride map[string]any) map[string]any {
 }
 
 func ApplyParamOverrideWithRelayInfo(jsonData []byte, info *RelayInfo) ([]byte, error) {
+	if !info.AllowsRectification() {
+		// The customer opted out of rectification: leave the request untouched,
+		// including any pending retry rewrite (that is rectification too).
+		return jsonData, nil
+	}
 	result := jsonData
 	paramOverride := getParamOverrideMap(info)
 	if len(paramOverride) > 0 {

@@ -3,10 +3,31 @@ package common
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+// A customer that opted out of rectification must not have success responses
+// filtered, even when the channel configures rules.
+func TestResponseFilterRulesSkipsRectificationOptOut(t *testing.T) {
+	rules := []string{"content_filter_results"}
+	optedOut := &RelayInfo{
+		CustomerRejectsRectification: true,
+		ChannelMeta: &ChannelMeta{
+			ChannelSetting: dto.ChannelSettings{ResponseFilter: rules},
+		},
+	}
+	assert.Nil(t, optedOut.ResponseFilterRules())
+
+	accepting := &RelayInfo{
+		ChannelMeta: &ChannelMeta{
+			ChannelSetting: dto.ChannelSettings{ResponseFilter: rules},
+		},
+	}
+	assert.Equal(t, rules, accepting.ResponseFilterRules())
+}
 
 func TestFilterResponseJSON_RecursiveKeyDelete(t *testing.T) {
 	body := []byte(`{

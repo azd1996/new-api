@@ -15,14 +15,13 @@ test('editing a customer increases the drawer width cap while keeping it within 
     name: 'Customer A',
     remark: '',
     prefix_discounts: {},
+    reject_rectification: false,
     created_time: 0,
     updated_time: 0,
   }
-  const get = vi
-    .spyOn(api, 'get')
-    .mockImplementation(async (url) => ({
-      data: { success: true, data: url === '/api/customer/1' ? customer : [] },
-    }))
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: { success: true, data: url === '/api/customer/1' ? customer : [] },
+  }))
   const client = new QueryClient()
 
   try {

@@ -17,6 +17,11 @@ type Customer struct {
 	CustomerId string `json:"customer_id" gorm:"type:varchar(64);uniqueIndex"`
 	Name       string `json:"name" gorm:"type:varchar(255);default:''"`
 	Remark     string `json:"remark" gorm:"type:text"`
+	// RejectRectification opts this customer out of every channel-level
+	// request/response rectification: param/retry overrides, request key
+	// renames, response filters and header overrides. A nil or false value
+	// means rectification is accepted (the default).
+	RejectRectification *bool `json:"reject_rectification,omitempty" gorm:"column:reject_rectification;type:bool;default:false"`
 	// DefaultDiscount is the fallback multiplier applied when a model matches no
 	// prefix. PrefixDiscounts maps a model-name prefix (a "series", e.g. claude /
 	// gpt / gemini / grok) to its discount; a model takes the longest matching
@@ -292,6 +297,11 @@ func (c *Customer) Update() error {
 	// Select the columns explicitly so clearing Name/Remark/discounts persists
 	// (GORM's Updates skips zero values otherwise).
 	columns := []string{"customer_id", "name", "remark", "default_discount", "prefix_discounts", "updated_time"}
+	// A nil opt-out is preserved so legacy clients that omit the field cannot
+	// silently re-enable rectification for a customer that opted out.
+	if c.RejectRectification != nil {
+		columns = append(columns, "reject_rectification")
+	}
 	// Legacy clients omit this field. Only an explicit object replaces the
 	// persisted override; an empty object explicitly disables every rule.
 	if c.ClaudeCacheOptimization != nil {

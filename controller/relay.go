@@ -122,6 +122,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		newAPIError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
 		return
 	}
+	// Customer-level rectification opt-out is resolved once per request from
+	// the same identity used for customer statistics (trace-tag > token > user).
+	customerID, _ := common.CustomerFromContext(c)
+	relayInfo.CustomerRejectsRectification = model.CustomerRejectsRectification(customerID)
 
 	keyRename := &requestKeyRenameState{}
 	defer keyRename.restore(c, relayInfo)
@@ -164,7 +168,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	if relayFormat == types.RelayFormatClaude && relayInfo.IsStream && generalSettings.PingIntervalEnabled {
 		channelSettings, _ := common.GetContextKeyType[dto.ChannelSettings](c, constant.ContextKeyChannelSetting)
 		// A rename may change stream mode. Wait for its DTO before committing SSE.
-		if len(service.ResolveRequestKeyRenameRules(channelSettings, relayInfo.OriginModelName)) == 0 {
+		// A customer that rejected rectification never gets a rename, so the wait
+		// is unnecessary and the keep-alive can start immediately.
+		if !relayInfo.AllowsRectification() || len(service.ResolveRequestKeyRenameRules(channelSettings, relayInfo.OriginModelName)) == 0 {
 			stopKeepAlive = helper.StartStreamKeepAlive(c, time.Duration(generalSettings.PingIntervalSeconds)*time.Second)
 		}
 	}

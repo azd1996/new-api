@@ -82,6 +82,7 @@ export function getCustomerFormSchema(t: TFunction) {
       })
     ),
     remark: z.string(),
+    reject_rectification: z.boolean(),
     claude_cache_optimization: z
       .object({
         force_extended_ttl: rule,
@@ -109,6 +110,7 @@ export const CUSTOMER_FORM_DEFAULT_VALUES: CustomerFormValues = {
   name: '',
   prefix_discounts: [],
   remark: '',
+  reject_rectification: false,
   claude_cache_optimization: null,
   session_identity: null,
   session_routing_model_prefixes: {},
@@ -137,6 +139,7 @@ export function transformFormDataToPayload(
     customer_id: data.customer_id.trim(),
     name: data.name,
     remark: data.remark,
+    reject_rectification: data.reject_rectification,
     prefix_discounts: prefixDiscounts,
     ...(data.claude_cache_optimization
       ? { claude_cache_optimization: data.claude_cache_optimization }
@@ -164,6 +167,7 @@ export function transformCustomerToFormDefaults(
     name: customer.name,
     prefix_discounts: prefixDiscounts,
     remark: customer.remark,
+    reject_rectification: customer.reject_rectification ?? false,
     claude_cache_optimization: customer.claude_cache_optimization
       ? claudeCacheOptimizationSchema.parse(customer.claude_cache_optimization)
       : null,

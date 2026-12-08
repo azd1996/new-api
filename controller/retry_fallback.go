@@ -47,6 +47,10 @@ func maybeApplyRetryRuleFallback(c *gin.Context, info *relaycommon.RelayInfo, ch
 			info != nil, channel != nil, apiErr != nil))
 		return false, nil, nil
 	}
+	if !info.AllowsRectification() {
+		logger.LogDebug(c, "%s", "retry-override: skipped because the customer rejected rectification")
+		return false, nil, nil
+	}
 	chSetting := channel.GetSetting()
 	if len(chSetting.RetryOverride) == 0 && len(chSetting.RetryOverrideTemplateRefs) == 0 {
 		// The channel handed in by the relay loop can be a stub carrying only

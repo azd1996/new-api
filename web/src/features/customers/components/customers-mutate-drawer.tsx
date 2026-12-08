@@ -23,6 +23,7 @@ import { useFieldArray, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   SideDrawerSection,
   sideDrawerContentClassName,
@@ -50,6 +51,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Switch } from '@/components/ui/switch'
 import { handleServerError } from '@/lib/handle-server-error'
 import { createServerError } from '@/lib/server-error-message'
 
@@ -82,6 +84,8 @@ export function CustomersMutateDrawer(props: CustomersMutateDrawerProps) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isLoading, setIsLoading] = useState(isUpdate)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [rectificationConfirmOpen, setRectificationConfirmOpen] =
+    useState(false)
 
   const form = useForm<CustomerFormValues>({
     resolver: zodResolver(getCustomerFormSchema(t)),
@@ -226,6 +230,40 @@ export function CustomersMutateDrawer(props: CustomersMutateDrawerProps) {
                   )}
                 />
 
+                <FormField
+                  control={form.control}
+                  name='reject_rectification'
+                  render={({ field }) => (
+                    <FormItem className='flex flex-row items-center justify-between gap-4 rounded-lg border p-4'>
+                      <div className='space-y-1'>
+                        <FormLabel className='text-base'>
+                          {t('Accept rectification')}
+                        </FormLabel>
+                        <FormDescription>
+                          {t(
+                            'When disabled, the gateway skips param/retry overrides, request key renames, response filters and header overrides for this customer.'
+                          )}
+                        </FormDescription>
+                      </div>
+                      <FormControl>
+                        <Switch
+                          aria-label={t('Accept rectification')}
+                          checked={!field.value}
+                          onCheckedChange={(checked) => {
+                            if (checked) {
+                              // Enabling rectification modifies the customer's
+                              // traffic, so it needs explicit confirmation.
+                              setRectificationConfirmOpen(true)
+                              return
+                            }
+                            field.onChange(true)
+                          }}
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+
                 <FormItem>
                   <FormLabel>{t('Series Discounts')}</FormLabel>
                   <FormDescription>
@@ -338,6 +376,19 @@ export function CustomersMutateDrawer(props: CustomersMutateDrawerProps) {
             {isSubmitting ? t('Saving...') : t('Save changes')}
           </Button>
         </SheetFooter>
+        <ConfirmDialog
+          open={rectificationConfirmOpen}
+          onOpenChange={setRectificationConfirmOpen}
+          title={t('Enable rectification?')}
+          desc={t(
+            'After enabling, the gateway may adjust the request and response bodies of this customer (param/retry overrides, request key renames, response filters and header overrides). Are you sure you want to enable it?'
+          )}
+          confirmText={t('Enable')}
+          handleConfirm={() => {
+            form.setValue('reject_rectification', false, { shouldDirty: true })
+            setRectificationConfirmOpen(false)
+          }}
+        />
       </SheetContent>
     </Sheet>
   )

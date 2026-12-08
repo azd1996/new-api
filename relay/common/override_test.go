@@ -2340,6 +2340,34 @@ func TestApplyParamOverrideWithRelayInfoSyncRuntimeHeaders(t *testing.T) {
 	}
 }
 
+// A customer that opted out of rectification must never have its request body
+// rewritten by param overrides, including pending retry-override rewrites.
+func TestApplyParamOverrideWithRelayInfoSkipsRectificationOptOut(t *testing.T) {
+	input := []byte(`{"model":"gpt-5","temperature":0.7,"stream":true}`)
+	info := &RelayInfo{
+		CustomerRejectsRectification: true,
+		ChannelMeta: &ChannelMeta{
+			ParamOverride: map[string]any{
+				"temperature": 0.2,
+				"operations": []any{
+					map[string]any{"mode": "set", "path": "stream", "value": false},
+					map[string]any{"mode": "set_header", "path": "X-Injected", "value": "yes"},
+				},
+			},
+			HeadersOverride: map[string]any{"X-Static": "legacy"},
+		},
+		PendingRetryRewrite: []map[string]any{
+			{"mode": "set", "path": "stream", "value": false},
+		},
+	}
+
+	out, err := ApplyParamOverrideWithRelayInfo(input, info)
+	require.NoError(t, err)
+	assertJSONEqual(t, string(input), string(out))
+	assert.False(t, info.UseRuntimeHeadersOverride, "no header side effects may be applied")
+	assert.Nil(t, info.ParamOverrideAudit, "no audit lines may be recorded")
+}
+
 func TestApplyParamOverrideWithRelayInfoMixedLegacyAndOperations(t *testing.T) {
 	info := &RelayInfo{
 		RequestHeaders: map[string]string{

@@ -333,3 +333,23 @@ func TestRetryOverrideTemplateAndOwnRuleOrder(t *testing.T) {
 	require.NotNil(t, fallsThroughToOwn.Terminate)
 	assert.Equal(t, 503, fallsThroughToOwn.Terminate.StatusCode)
 }
+
+// A customer that opted out of rectification skips retry-override entirely:
+// rules never run, so the normal retry decision stands.
+func TestRetryOverrideSkipsRectificationOptOut(t *testing.T) {
+	setupRetryHookDB(t)
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	setting := `{"retry_override":[{"phase2_response_conditions":{"conditions":[{"path":"status_code","mode":"full","value":429}]},"phase3_request_rewrite":[{"mode":"set","path":"stream","value":false}],"phase4_retry_action":"retry_same_channel"}]}`
+	channel := &model.Channel{Id: 41, Setting: &setting}
+	info := &relaycommon.RelayInfo{UserId: 1, OriginModelName: "gpt-4o", CustomerRejectsRectification: true}
+	apiErr := types.NewErrorWithStatusCode(errors.New("rate limited"), types.ErrorCodeBadResponse, 429)
+
+	triggered, terminate, detail := maybeApplyRetryRuleFallback(c, info, channel, apiErr, types.RelayFormatOpenAI, &service.RetryParam{})
+	assert.False(t, triggered)
+	assert.Nil(t, terminate)
+	assert.Nil(t, detail)
+	assert.Empty(t, info.PendingRetryRewrite)
+	assert.False(t, info.RetryFallbackDone)
+}

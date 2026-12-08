@@ -148,10 +148,16 @@ type RelayInfo struct {
 	// after model mapping. Converters read it via ReasoningState().
 	ReasoningConversion *dto.ReasoningConversionState
 	UserSetting         dto.UserSetting
-	UserEmail           string
-	UserQuota           int
-	RelayFormat         types.RelayFormat
-	SendResponseCount   int
+	// CustomerRejectsRectification is resolved once from the request's customer
+	// (trace-tag > token binding > user binding). When true, channel-level
+	// request/response rectification is skipped for this request. Header
+	// overrides (including "*" passthrough) are not rectification and keep
+	// working regardless of this flag.
+	CustomerRejectsRectification bool
+	UserEmail                    string
+	UserQuota                    int
+	RelayFormat                  types.RelayFormat
+	SendResponseCount            int
 	// ClaudeToChatStreamState / ChatToGeminiStreamState hold per-attempt
 	// stream converters. InitChannelMeta nils them so a retry cannot resume a
 	// dirty converter (advanced tool index / finalized).
@@ -636,6 +642,14 @@ func (info *RelayInfo) SetRequest(c *gin.Context, request dto.Request) {
 			},
 		}
 	}
+}
+
+// AllowsRectification reports whether channel-level request/response
+// rectification may modify this request. A nil info or a customer that opted
+// out rejects rectification; requests without a customer accept it by default.
+// Header overrides are not rectification and are not governed by this flag.
+func (info *RelayInfo) AllowsRectification() bool {
+	return info != nil && !info.CustomerRejectsRectification
 }
 
 func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {

@@ -10,9 +10,10 @@ import (
 )
 
 // ResponseFilterRules returns the channel's ResponseFilter rules, or nil when the
-// relay has no channel metadata yet (early failure paths, handler unit tests).
+// relay has no channel metadata yet (early failure paths, handler unit tests) or
+// the request's customer opted out of rectification.
 func (info *RelayInfo) ResponseFilterRules() []string {
-	if info == nil || info.ChannelMeta == nil {
+	if info == nil || info.ChannelMeta == nil || !info.AllowsRectification() {
 		return nil
 	}
 	return info.ChannelSetting.ResponseFilter

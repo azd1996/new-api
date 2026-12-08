@@ -95,6 +95,13 @@ func GetCustomerSessionIdentity(customerID string) *common.SessionIdentityConfig
 	return nil
 }
 
+// CustomerRejectsRectification reports whether the customer has opted out of
+// channel-level request/response rectification. Unknown customers accept it.
+func CustomerRejectsRectification(customerID string) bool {
+	c, ok := getCachedCustomer(customerID)
+	return ok && c.RejectRectification != nil && *c.RejectRectification
+}
+
 // CustomerConfigured reports whether a customer id has an admin-managed mapping
 // (name + discounts). The customer-statistics dashboard uses this to decide
 // whether the per-customer discounted amount is meaningful or should fall back
