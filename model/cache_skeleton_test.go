@@ -636,8 +636,9 @@ func TestClaudeCacheLossSummary(t *testing.T) {
 				next.BlkHash[1] = 99
 			},
 			want: []SkeletonLossAmount{
-				// Block 0 is stable, but no breakpoint wrote its prefix.
-				{SkeletonReasonStableUnexplained, 6000, 1}, {SkeletonReasonPrefixChanged, 12000, 1}, {SkeletonReasonNewContent, 12000, 1},
+				// Block 0 is stable, but every breakpoint sits at/after the
+				// changed block 1, so its only reuse anchor is misplaced.
+				{SkeletonReasonMisplaced, 6000, 1}, {SkeletonReasonPrefixChanged, 12000, 1}, {SkeletonReasonNewContent, 12000, 1},
 			},
 		},
 		{
@@ -776,6 +777,25 @@ func TestClaudeCacheLossStablePrefixSurvivesExhaustedSimulatorCeilings(t *testin
 	// All simulated entries expired: there is no evidence of an upstream miss.
 	assert.Equal(t, []SkeletonLossAmount{
 		{SkeletonReasonStableUnexplained, 18000, 1}, {SkeletonReasonNewContent, 12000, 1},
+	}, turn.Losses)
+}
+
+// TestClaudeCacheLossMisplacedBreakpointOnVolatileMessage covers a message-region
+// block that changes between turns while the only breakpoint sits at/after it:
+// the client anchored its reuse on content that shifts every turn (e.g. a
+// tool_result), so the byte-identical earlier prefix is a misplaced breakpoint,
+// not an unexplained gap.
+func TestClaudeCacheLossMisplacedBreakpointOnVolatileMessage(t *testing.T) {
+	t0 := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
+	first := skeletonFixture(t0, 1, []uint64{1, 2, 3}, []string{"tool", "system.text", "user.text"}, []uint16{2}, 2, 0)
+	// Block 2 (a message block) changes; the only breakpoint is on block 4.
+	next := skeletonFixture(t0.Add(2*time.Hour), 1, []uint64{1, 2, 99, 4, 5}, []string{"tool", "system.text", "user.text", "assistant.text", "user.text"}, []uint16{2, 3, 4}, 4, 0)
+	turn := AnalyzeCacheSkeletons([]*CacheSkeleton{first, next}).Lanes[0].Turns[1]
+	assert.Equal(t, 2, turn.DivergeIdx, "the changed block is in the message region")
+	assert.Zero(t, turn.ExpectedCurrent, "the 2h gap expires every simulated entry")
+	assert.Equal(t, SkeletonReasonMisplaced, turn.Reason)
+	assert.Equal(t, []SkeletonLossAmount{
+		{SkeletonReasonMisplaced, 12000, 1}, {SkeletonReasonPrefixChanged, 6000, 1}, {SkeletonReasonNewContent, 12000, 1},
 	}, turn.Losses)
 }
 

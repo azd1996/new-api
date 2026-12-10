@@ -130,6 +130,15 @@ func skeletonTurnLosses(row, prev *CacheSkeleton, turn *SkeletonTurn, minTokens 
 	gapStart := int64(float64(turn.TotalTokens) * float64(coveredBytes) / float64(turn.TotalBytes))
 	hasGap := len(bps) > 0 && len(previousBps) > 0 && stableTokens > gapStart
 
+	// A breakpoint anchored at or after the first changed block sits in the
+	// volatile region: once that block moves, the write it produced can never
+	// be reused, even though the earlier prefix is byte-identical. The client
+	// placed its only reuse anchor on content that shifts every turn, so the
+	// stable prefix is lost to a misplaced breakpoint, not an unknown cause.
+	poisoned := turn.DivergeIdx >= 0 && slices.ContainsFunc(bps, func(bp skeletonBreakpoint) bool {
+		return bp.idx >= turn.DivergeIdx
+	})
+
 	// First explain the already-observed policy's miss. Counterfactual
 	// gains must never absorb current-actual or overlap an observed read.
 	candidates := []skeletonLoss{
@@ -177,7 +186,11 @@ func skeletonTurnLosses(row, prev *CacheSkeleton, turn *SkeletonTurn, minTokens 
 
 	// Equal bytes alone prove neither a cache write nor an upstream miss.
 	if stableTokens > covered {
-		items = append(items, SkeletonLossAmount{Reason: SkeletonReasonStableUnexplained, Tokens: stableTokens - covered, Turns: 1})
+		reason := SkeletonReasonStableUnexplained
+		if poisoned {
+			reason = SkeletonReasonMisplaced
+		}
+		items = append(items, SkeletonLossAmount{Reason: reason, Tokens: stableTokens - covered, Turns: 1})
 		covered = stableTokens
 	}
 
