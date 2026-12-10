@@ -243,6 +243,7 @@ func TestNormalizeClaudeContentShape(t *testing.T) {
 			out, changed, err := normalizeClaudeContentShape([]byte(tc.body))
 			require.NoError(t, err)
 			require.True(t, changed)
+			assert.Equal(t, "text", gjson.GetBytes(out, tc.path+".0.type").String())
 			assert.Equal(t, tc.text, gjson.GetBytes(out, tc.path+".0.text").String())
 		})
 	}
@@ -253,6 +254,16 @@ func TestNormalizeClaudeContentShape(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, changed)
 		assert.JSONEq(t, body, string(out))
+	})
+
+	// Bedrock rejects a text block without "type" even though the first-party
+	// API accepts one, so the canonical form must always carry it.
+	t.Run("adds the required type to a type-less text block", func(t *testing.T) {
+		const body = `{"messages":[{"role":"user","content":[{"type":"tool_result","content":[{"text":"output"}]}]}]}`
+		out, changed, err := normalizeClaudeContentShape([]byte(body))
+		require.NoError(t, err)
+		require.True(t, changed)
+		assert.Equal(t, `[{"type":"text","text":"output"}]`, gjson.GetBytes(out, "messages.0.content.0.content").Raw)
 	})
 
 	t.Run("normalized prefixes match across turns", func(t *testing.T) {
@@ -267,7 +278,7 @@ func TestNormalizeClaudeContentShape(t *testing.T) {
 		out2, _, err := normalizeClaudeContentShape([]byte(turn2))
 		require.NoError(t, err)
 
-		prefix := `{"model":"claude","system":[{"text":"base"}],"messages":[{"role":"user","content":[{"text":"ask"}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"text":"output"}]`
+		prefix := `{"model":"claude","system":[{"type":"text","text":"base"}],"messages":[{"role":"user","content":[{"type":"text","text":"ask"}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"output"}]`
 		assert.True(t, strings.HasPrefix(string(out1), prefix), "turn 1 outbound body drifted from the shared prefix")
 		assert.True(t, strings.HasPrefix(string(out2), prefix), "turn 2 outbound body drifted from the shared prefix")
 	})
