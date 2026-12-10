@@ -94,7 +94,7 @@ it('customizing saves five independent rules and keeps created prefixes when swi
   await user.click(
     screen.getByRole('button', { name: 'Customize cache rules' })
   )
-  expect(screen.getAllByRole('switch')).toHaveLength(5)
+  expect(screen.getAllByRole('switch')).toHaveLength(6)
   for (const control of screen.getAllByRole('switch')) {
     expect(control).not.toBeChecked()
   }
@@ -126,6 +126,7 @@ it('customizing saves five independent rules and keeps created prefixes when swi
       retain_previous_breakpoint: { enabled: false, model_prefixes: [] },
       stable_base_breakpoint: { enabled: true, model_prefixes: [] },
       fallback_cache_breakpoint: { enabled: true, model_prefixes: [] },
+      normalize_content_shape: { enabled: false, model_prefixes: [] },
     },
   })
 })
@@ -155,6 +156,7 @@ it('hydrates an old four-rule policy with fallback disabled and normalizes null 
     retain_previous_breakpoint: { enabled: true, model_prefixes: [] },
     stable_base_breakpoint: { enabled: false, model_prefixes: [] },
     fallback_cache_breakpoint: { enabled: false, model_prefixes: [] },
+    normalize_content_shape: { enabled: false, model_prefixes: [] },
   })
 })
 
@@ -255,6 +257,7 @@ it('keeps fallback prefixes through toggling, saving and reopening without chang
       enabled: false,
       model_prefixes: ['claude-opus-', 'custom-claude-'],
     },
+    normalize_content_shape: { enabled: false, model_prefixes: [] },
   })
   view.unmount()
   render(

@@ -45,7 +45,7 @@ type Customer struct {
 	SessionRoutingModelPrefixes     map[string]bool `json:"session_routing_model_prefixes" gorm:"-"`
 }
 
-// CustomerClaudeCacheOptimization overrides all five global rules when non-nil.
+// CustomerClaudeCacheOptimization overrides all six global rules when non-nil.
 // A nil configuration inherits legacy global behavior; disabled rules never do.
 type CustomerClaudeCacheOptimization struct {
 	ForceExtendedTTL         CustomerClaudeCacheOptimizationRule `json:"force_extended_ttl"`
@@ -53,6 +53,7 @@ type CustomerClaudeCacheOptimization struct {
 	RetainPreviousBreakpoint CustomerClaudeCacheOptimizationRule `json:"retain_previous_breakpoint"`
 	StableBaseBreakpoint     CustomerClaudeCacheOptimizationRule `json:"stable_base_breakpoint"`
 	FallbackCacheBreakpoint  CustomerClaudeCacheOptimizationRule `json:"fallback_cache_breakpoint"`
+	NormalizeContentShape    CustomerClaudeCacheOptimizationRule `json:"normalize_content_shape"`
 }
 
 type CustomerClaudeCacheOptimizationRule struct {

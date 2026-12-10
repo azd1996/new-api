@@ -53,6 +53,8 @@ const OPERATIONS_SECTIONS = [
             settings['fallback_cache_breakpoint_setting.rules'],
           'retain_previous_breakpoint_setting.rules':
             settings['retain_previous_breakpoint_setting.rules'],
+          'normalize_content_shape_setting.rules':
+            settings['normalize_content_shape_setting.rules'],
           'prompt_cache_key_injection_setting.rules':
             settings['prompt_cache_key_injection_setting.rules'],
           'claude_volatile_tail_pattern_setting.patterns':

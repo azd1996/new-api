@@ -59,6 +59,7 @@ function Fixture(props: { abortAll?: boolean; customerIds?: string[] }) {
             'stable_base_breakpoint_setting.rules': [],
             'fallback_cache_breakpoint_setting.rules': [],
             'retain_previous_breakpoint_setting.rules': [],
+            'normalize_content_shape_setting.rules': [],
             'prompt_cache_key_injection_setting.rules': [],
             'claude_volatile_tail_pattern_setting.patterns': [],
             'client_disconnect_setting.abort_all': props.abortAll,

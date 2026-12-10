@@ -217,6 +217,13 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		// protocol-valid without it, so a step's own error is logged and the
 		// step is skipped rather than failing the whole request.
 		cacheBreakpointFix := ""
+		if cachePolicy.NormalizeContentShape.Enabled {
+			if out, shapeNormalized, ferr := normalizeClaudeContentShape(jsonData); ferr != nil {
+				logClaudeCacheStepError(c, "normalize_content_shape", ferr)
+			} else if shapeNormalized {
+				jsonData = out
+			}
+		}
 		if cachePolicy.FallbackCacheBreakpoint.Enabled {
 			if out, fallbackAdded, ferr := addClaudeFallbackCacheBreakpoint(jsonData); ferr != nil {
 				logClaudeCacheStepError(c, "fallback_cache_breakpoint", ferr)
@@ -394,7 +401,7 @@ func claudeRequestGroup(c *gin.Context) string {
 
 // resolveClaudeCacheOptimization turns the customer's complete override into
 // independent decisions for this model. Only an absent override inherits
-// globals, and each of the five rules has its own independent global setting
+// globals, and each of the six rules has its own independent global setting
 // (operation_setting.Should*): an operator enabling one does not implicitly
 // enable another.
 func resolveClaudeCacheOptimization(config *model.CustomerClaudeCacheOptimization, group, modelName string) model.CustomerClaudeCacheOptimization {
@@ -405,6 +412,7 @@ func resolveClaudeCacheOptimization(config *model.CustomerClaudeCacheOptimizatio
 			StableBaseBreakpoint:     model.CustomerClaudeCacheOptimizationRule{Enabled: operation_setting.ShouldUseStableBaseBreakpoint(group, modelName)},
 			RetainPreviousBreakpoint: model.CustomerClaudeCacheOptimizationRule{Enabled: operation_setting.ShouldRetainPreviousBreakpoint(group, modelName)},
 			FallbackCacheBreakpoint:  model.CustomerClaudeCacheOptimizationRule{Enabled: operation_setting.ShouldUseFallbackCacheBreakpoint(group, modelName)},
+			NormalizeContentShape:    model.CustomerClaudeCacheOptimizationRule{Enabled: operation_setting.ShouldNormalizeClaudeContentShape(group, modelName)},
 		}
 	}
 	return model.CustomerClaudeCacheOptimization{
@@ -413,6 +421,7 @@ func resolveClaudeCacheOptimization(config *model.CustomerClaudeCacheOptimizatio
 		StableBaseBreakpoint:     model.CustomerClaudeCacheOptimizationRule{Enabled: config.StableBaseBreakpoint.Matches(modelName)},
 		RetainPreviousBreakpoint: model.CustomerClaudeCacheOptimizationRule{Enabled: config.RetainPreviousBreakpoint.Matches(modelName)},
 		FallbackCacheBreakpoint:  model.CustomerClaudeCacheOptimizationRule{Enabled: config.FallbackCacheBreakpoint.Matches(modelName)},
+		NormalizeContentShape:    model.CustomerClaudeCacheOptimizationRule{Enabled: config.NormalizeContentShape.Matches(modelName)},
 	}
 }
 
@@ -428,13 +437,13 @@ func claudeCacheOptimizationForRequest(c *gin.Context, customerID string) *model
 	return config
 }
 
-// claudeCacheOptimizationConfigured reports whether any of the five rules is
+// claudeCacheOptimizationConfigured reports whether any of the six rules is
 // enabled, i.e. whether skipping them (pass-through mode) actually skips
 // configured behavior rather than a no-op.
 func claudeCacheOptimizationConfigured(policy model.CustomerClaudeCacheOptimization) bool {
 	return policy.ForceExtendedTTL.Enabled || policy.FixVolatileBreakpoint.Enabled ||
 		policy.StableBaseBreakpoint.Enabled || policy.RetainPreviousBreakpoint.Enabled ||
-		policy.FallbackCacheBreakpoint.Enabled
+		policy.FallbackCacheBreakpoint.Enabled || policy.NormalizeContentShape.Enabled
 }
 
 // claudeMetadataUserID mirrors the JSON shape Claude Code packs into

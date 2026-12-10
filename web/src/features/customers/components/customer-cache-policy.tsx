@@ -67,6 +67,13 @@ export function CustomerCachePolicy() {
         'Add a fallback cache breakpoint when the request has no cache markers.'
       ),
     },
+    {
+      key: 'normalize_content_shape',
+      title: t('Normalize content shape'),
+      description: t(
+        'Send string and text-block content in one shape so cache prefixes match across turns.'
+      ),
+    },
   ]
 
   return (
@@ -105,6 +112,10 @@ export function CustomerCachePolicy() {
                     model_prefixes: [],
                   },
                   fallback_cache_breakpoint: {
+                    enabled: false,
+                    model_prefixes: [],
+                  },
+                  normalize_content_shape: {
                     enabled: false,
                     model_prefixes: [],
                   },

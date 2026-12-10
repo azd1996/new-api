@@ -39,6 +39,10 @@ export const claudeCacheOptimizationSchema = z.object({
     enabled: false,
     model_prefixes: [],
   }),
+  normalize_content_shape: cacheOptimizationRuleSchema.default({
+    enabled: false,
+    model_prefixes: [],
+  }),
 })
 
 export type ClaudeCacheOptimization = z.infer<

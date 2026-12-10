@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
@@ -60,6 +62,78 @@ func prepareClaudeTurnScopedMessages(jsonData []byte) ([]byte, bool, error) {
 		}
 	}
 	return jsonData, hasClearAt, nil
+}
+
+// claudeTextBlock is the canonical outbound form of a text content block. Both
+// the shape and the field order are part of the contract: encoding/json emits
+// struct fields in declaration order, so the marshaled bytes are stable across
+// turns. The lone "text" key matches how Claude Code already serializes the
+// array form of a block, so normalizing a bare string reproduces the client's
+// own bytes instead of inventing a third shape.
+type claudeTextBlock struct {
+	Text string `json:"text"`
+}
+
+// normalizeClaudeContentShape gives the string-or-array content fields one
+// outbound shape: a lone text block, always serialized the same way. Clients
+// that send the same logical content two ways -- a bare string on a historical
+// block, a text-block array on the one carrying cache_control -- change the JSON
+// prefix between turns, so the upstream cache never matches and prompt caching
+// silently drops to 0%. Content that is not a lone text block is left untouched,
+// which keeps image and multi-block tool results intact; an empty string is
+// skipped because a text block with no text is not the same content upstream.
+func normalizeClaudeContentShape(body []byte) ([]byte, bool, error) {
+	// collect queues content at path for rewriting unless it already is the
+	// canonical lone text block.
+	collect := func(path string, content gjson.Result, queued *[]string) {
+		if content.Type == gjson.String {
+			if content.String() != "" {
+				*queued = append(*queued, path)
+			}
+			return
+		}
+		blocks := content.Array()
+		if len(blocks) != 1 || len(blocks[0].Map()) != 1 {
+			return
+		}
+		text := blocks[0].Get("text")
+		if text.Type != gjson.String || text.String() == "" {
+			return
+		}
+		canonical, err := common.Marshal(claudeTextBlock{Text: text.String()})
+		if err != nil || blocks[0].Raw == string(canonical) {
+			return
+		}
+		*queued = append(*queued, path)
+	}
+
+	var paths []string
+	collect("system", gjson.GetBytes(body, "system"), &paths)
+	gjson.GetBytes(body, "messages").ForEach(func(i, msg gjson.Result) bool {
+		content := msg.Get("content")
+		msgPath := fmt.Sprintf("messages.%d.content", i.Int())
+		if content.IsArray() {
+			content.ForEach(func(j, block gjson.Result) bool {
+				if block.Get("type").String() == "tool_result" {
+					collect(fmt.Sprintf("%s.%d.content", msgPath, j.Int()), block.Get("content"), &paths)
+				}
+				return true
+			})
+		}
+		collect(msgPath, content, &paths)
+		return true
+	})
+	var err error
+	for _, path := range paths {
+		block, merr := common.Marshal(claudeTextBlock{Text: gjson.GetBytes(body, path).String()})
+		if merr != nil {
+			return body, true, merr
+		}
+		if body, err = sjson.SetBytesOptions(body, path, []json.RawMessage{block}, &sjson.Options{Optimistic: true, ReplaceInPlace: true}); err != nil {
+			return body, true, err
+		}
+	}
+	return body, len(paths) > 0, nil
 }
 
 // claudeBlockRef addresses one content block: message index and block index

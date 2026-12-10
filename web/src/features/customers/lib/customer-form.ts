@@ -90,6 +90,7 @@ export function getCustomerFormSchema(t: TFunction) {
         retain_previous_breakpoint: rule,
         stable_base_breakpoint: rule,
         fallback_cache_breakpoint: rule,
+        normalize_content_shape: rule,
       })
       .nullable(),
     session_identity: sessionIdentity.nullable(),

@@ -478,6 +478,7 @@ export type OperationsSettings = {
   'stable_base_breakpoint_setting.rules': GroupModelRule[]
   'fallback_cache_breakpoint_setting.rules': GroupModelRule[]
   'retain_previous_breakpoint_setting.rules': GroupModelRule[]
+  'normalize_content_shape_setting.rules': GroupModelRule[]
   'prompt_cache_key_injection_setting.rules': GroupModelRule[]
   'claude_volatile_tail_pattern_setting.patterns': string[]
   'client_disconnect_setting.abort_all': boolean

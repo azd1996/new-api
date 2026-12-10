@@ -75,6 +75,7 @@ type SystemBehaviorSectionProps = {
     'stable_base_breakpoint_setting.rules': GroupModelRule[]
     'fallback_cache_breakpoint_setting.rules': GroupModelRule[]
     'retain_previous_breakpoint_setting.rules': GroupModelRule[]
+    'normalize_content_shape_setting.rules': GroupModelRule[]
     'prompt_cache_key_injection_setting.rules': GroupModelRule[]
     'claude_volatile_tail_pattern_setting.patterns': string[]
     'client_disconnect_setting.abort_all'?: boolean
@@ -121,6 +122,9 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
   const [retainPreviousRules, setRetainPreviousRules] = useState(
     props.defaultValues['retain_previous_breakpoint_setting.rules']
   )
+  const [normalizeShapeRules, setNormalizeShapeRules] = useState(
+    props.defaultValues['normalize_content_shape_setting.rules']
+  )
   const [promptCacheKeyRules, setPromptCacheKeyRules] = useState(
     props.defaultValues['prompt_cache_key_injection_setting.rules']
   )
@@ -159,6 +163,9 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
     )
     setRetainPreviousRules(
       props.defaultValues['retain_previous_breakpoint_setting.rules']
+    )
+    setNormalizeShapeRules(
+      props.defaultValues['normalize_content_shape_setting.rules']
     )
     setPromptCacheKeyRules(
       props.defaultValues['prompt_cache_key_injection_setting.rules']
@@ -263,6 +270,19 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
       updates.push({
         key: 'retain_previous_breakpoint_setting.rules',
         value: retainPreviousSerialized,
+      })
+    }
+
+    const normalizeShapeSerialized = JSON.stringify(normalizeShapeRules)
+    if (
+      normalizeShapeSerialized !==
+      JSON.stringify(
+        props.defaultValues['normalize_content_shape_setting.rules']
+      )
+    ) {
+      updates.push({
+        key: 'normalize_content_shape_setting.rules',
+        value: normalizeShapeSerialized,
       })
     }
 
@@ -575,6 +595,15 @@ export function SystemBehaviorSection(props: SystemBehaviorSectionProps) {
               )}
               value={retainPreviousRules}
               onChange={setRetainPreviousRules}
+            />
+
+            <GroupModelRulesField
+              label={t('Normalize Content Shape')}
+              description={t(
+                'For the listed group and model combinations (Claude), send system, message, and tool-result content in one shape (a lone text block), so a client that serializes the same content as a bare string on some turns and as an array on others keeps a byte-identical cache prefix. Leave empty to disable.'
+              )}
+              value={normalizeShapeRules}
+              onChange={setNormalizeShapeRules}
             />
 
             <ClaudeVolatileTailPatternsField

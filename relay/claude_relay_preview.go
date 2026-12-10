@@ -117,6 +117,7 @@ func claudeEnabledRuleNames(policy model.CustomerClaudeCacheOptimization) []stri
 		{"stable_base_breakpoint", policy.StableBaseBreakpoint.Enabled},
 		{"retain_previous_breakpoint", policy.RetainPreviousBreakpoint.Enabled},
 		{"fallback_cache_breakpoint", policy.FallbackCacheBreakpoint.Enabled},
+		{"normalize_content_shape", policy.NormalizeContentShape.Enabled},
 	}
 	names := make([]string, 0, len(rules))
 	for _, rule := range rules {

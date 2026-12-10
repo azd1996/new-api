@@ -203,11 +203,74 @@ func TestClaudeCacheOptimizationConfigured(t *testing.T) {
 		{"stable base breakpoint", model.CustomerClaudeCacheOptimization{StableBaseBreakpoint: model.CustomerClaudeCacheOptimizationRule{Enabled: true}}},
 		{"retain previous breakpoint", model.CustomerClaudeCacheOptimization{RetainPreviousBreakpoint: model.CustomerClaudeCacheOptimizationRule{Enabled: true}}},
 		{"fallback cache breakpoint", model.CustomerClaudeCacheOptimization{FallbackCacheBreakpoint: model.CustomerClaudeCacheOptimizationRule{Enabled: true}}},
+		{"normalize content shape", model.CustomerClaudeCacheOptimization{NormalizeContentShape: model.CustomerClaudeCacheOptimizationRule{Enabled: true}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.True(t, claudeCacheOptimizationConfigured(tc.policy))
 		})
 	}
+}
+
+// TestNormalizeClaudeContentShape covers the outbound shape normalization that
+// keeps a client's two serializations of the same content byte-identical: a
+// historical tool_result sent as a bare string and the same block sent as a
+// text-block array on the turn carrying cache_control otherwise break the
+// upstream prefix match and drop prompt caching to 0%.
+func TestNormalizeClaudeContentShape(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, path, text string
+	}{
+		{
+			name: "tool result string becomes text block",
+			body: `{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"output"}]}]}`,
+			path: "messages.0.content.0.content",
+			text: "output",
+		},
+		{
+			name: "system string becomes text block",
+			body: `{"system":"foundation","messages":[]}`,
+			path: "system",
+			text: "foundation",
+		},
+		{
+			name: "message string becomes text block",
+			body: `{"messages":[{"role":"user","content":"hello"}]}`,
+			path: "messages.0.content",
+			text: "hello",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, changed, err := normalizeClaudeContentShape([]byte(tc.body))
+			require.NoError(t, err)
+			require.True(t, changed)
+			assert.Equal(t, tc.text, gjson.GetBytes(out, tc.path+".0.text").String())
+		})
+	}
+
+	t.Run("leaves array content and empty strings untouched", func(t *testing.T) {
+		const body = `{"system":[{"type":"text","text":"base"}],"messages":[{"role":"user","content":[{"type":"tool_result","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA"}}]},{"type":"tool_result","content":""},{"type":"text","text":""}]}]}`
+		out, changed, err := normalizeClaudeContentShape([]byte(body))
+		require.NoError(t, err)
+		assert.False(t, changed)
+		assert.JSONEq(t, body, string(out))
+	})
+
+	t.Run("normalized prefixes match across turns", func(t *testing.T) {
+		// Turn 1 marks its last tool_result with cache_control and the client
+		// sends that block in array form; turn 2 replays it as a bare string.
+		// Both must serialize to the same bytes or the upstream cache misses.
+		turn1 := `{"model":"claude","system":"base","messages":[{"role":"user","content":"ask"},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"text":"output"}],"cache_control":{"type":"ephemeral"}}]}]}`
+		turn2 := `{"model":"claude","system":"base","messages":[{"role":"user","content":"ask"},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"output"}]},{"role":"assistant","content":[{"type":"text","text":"next"}]}]}`
+
+		out1, _, err := normalizeClaudeContentShape([]byte(turn1))
+		require.NoError(t, err)
+		out2, _, err := normalizeClaudeContentShape([]byte(turn2))
+		require.NoError(t, err)
+
+		prefix := `{"model":"claude","system":[{"text":"base"}],"messages":[{"role":"user","content":[{"text":"ask"}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"text":"output"}]`
+		assert.True(t, strings.HasPrefix(string(out1), prefix), "turn 1 outbound body drifted from the shared prefix")
+		assert.True(t, strings.HasPrefix(string(out2), prefix), "turn 2 outbound body drifted from the shared prefix")
+	})
 }
 
 func TestClaudeFallbackCacheBreakpoint(t *testing.T) {

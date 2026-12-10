@@ -57,6 +57,7 @@ var (
 	stableBaseBreakpointSetting      = GroupModelRuleSetting{} // opt-in: protect the tools/system prefix with its own breakpoint
 	fallbackCacheBreakpointSetting   = GroupModelRuleSetting{} // opt-in: add a breakpoint to an otherwise unmarked Claude prompt
 	retainPreviousBreakpointSetting  = GroupModelRuleSetting{} // opt-in: restore the previous turn's cache breakpoint
+	normalizeContentShapeSetting     = GroupModelRuleSetting{} // opt-in: give string/array content one outbound shape
 	claudeVolatileTailPatternSetting = ClaudeVolatileTailPatternSetting{}
 )
 
@@ -80,6 +81,7 @@ func init() {
 	config.GlobalConfig.Register("stable_base_breakpoint_setting", &stableBaseBreakpointSetting)
 	config.GlobalConfig.Register("fallback_cache_breakpoint_setting", &fallbackCacheBreakpointSetting)
 	config.GlobalConfig.Register("retain_previous_breakpoint_setting", &retainPreviousBreakpointSetting)
+	config.GlobalConfig.Register("normalize_content_shape_setting", &normalizeContentShapeSetting)
 	config.GlobalConfig.Register("claude_volatile_tail_pattern_setting", &claudeVolatileTailPatternSetting)
 }
 
@@ -94,6 +96,9 @@ func GetFallbackCacheBreakpointSetting() *GroupModelRuleSetting {
 }
 func GetRetainPreviousBreakpointSetting() *GroupModelRuleSetting {
 	return &retainPreviousBreakpointSetting
+}
+func GetNormalizeContentShapeSetting() *GroupModelRuleSetting {
+	return &normalizeContentShapeSetting
 }
 
 // GetClaudeVolatileTailPatterns returns the configured substrings, or the
@@ -138,6 +143,15 @@ func ShouldUseFallbackCacheBreakpoint(group, model string) bool {
 // that flag only gates persisting the diagnostic log, not this behavior.
 func ShouldRetainPreviousBreakpoint(group, model string) bool {
 	return MatchGroupModel(retainPreviousBreakpointSetting.Rules, group, model)
+}
+
+// ShouldNormalizeClaudeContentShape reports whether Claude requests of the
+// given group+model get their string-or-array content fields rewritten to one
+// outbound shape. Clients that serialize the same logical content two ways
+// (a bare string on a historical block, a text-block array on the one carrying
+// cache_control) break the upstream prefix match and lose prompt caching.
+func ShouldNormalizeClaudeContentShape(group, model string) bool {
+	return MatchGroupModel(normalizeContentShapeSetting.Rules, group, model)
 }
 
 // ShouldInjectPromptCacheKey reports whether OpenAI requests of the given
