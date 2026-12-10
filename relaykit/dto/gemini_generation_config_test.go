@@ -8,6 +8,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGeminiChatRequestPreservesNativeContinuationAndMediaProcessing(t *testing.T) {
+	const canonical = `{
+		"continuationToken":"opaque-token",
+		"contents":[{"role":"user","parts":[{
+			"fileData":{"fileUri":"gs://test-bucket/video.mp4"},
+			"mediaProcessing":{"partOption":true}
+		}]}],
+		"generationConfig":{"mediaProcessing":{"globalOption":false}}
+	}`
+
+	for _, tt := range []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "camelCase fields are preserved", in: canonical, want: canonical},
+		{
+			name: "snake_case fields are serialized as camelCase",
+			in: `{
+				"continuation_token":"opaque-token",
+				"contents":[{"role":"user","parts":[{
+					"fileData":{"fileUri":"gs://test-bucket/video.mp4"},
+					"media_processing":{"partOption":true}
+				}]}],
+				"generationConfig":{"media_processing":{"globalOption":false}}
+			}`,
+			want: canonical,
+		},
+		{
+			name: "absent fields are not sent upstream",
+			in:   `{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{}}`,
+			want: `{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{}}`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var req GeminiChatRequest
+			require.NoError(t, kitutil.Unmarshal([]byte(tt.in), &req))
+
+			encoded, err := kitutil.Marshal(req)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.want, string(encoded))
+		})
+	}
+}
+
 func TestGeminiChatGenerationConfigPreservesExplicitZeroValuesCamelCase(t *testing.T) {
 	raw := []byte(`{
 		"contents":[{"role":"user","parts":[{"text":"hello"}]}],
