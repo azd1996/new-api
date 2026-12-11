@@ -1055,6 +1055,17 @@ func (info *RelayInfo) SetFirstResponseTime() {
 	}
 }
 
+// RestartAttemptTiming moves the timing origin to now for a retried attempt.
+// Each attempt writes its own error or consume log, so use_time, frt and lat
+// must not include the time spent on earlier failed attempts.
+func (info *RelayInfo) RestartAttemptTiming(c *gin.Context) {
+	now := time.Now()
+	info.StartTime = now
+	info.FirstResponseTime = now.Add(-time.Second)
+	info.isFirstResponse = true
+	common.SetContextKey(c, constant.ContextKeyRequestStartTime, now)
+}
+
 func (info *RelayInfo) HasSendResponse() bool {
 	return info.FirstResponseTime.After(info.StartTime)
 }

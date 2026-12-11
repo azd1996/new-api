@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -397,4 +398,28 @@ func TestInitChannelMetaResetsPerAttemptStreamStateAndPreservesRequestState(t *t
 
 func ptr[T any](value T) *T {
 	return &value
+}
+
+func TestRestartAttemptTimingExcludesEarlierAttempts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	requestStart := time.Now().Add(-10 * time.Second)
+	firstAttemptResponse := requestStart.Add(2 * time.Second)
+	common.SetContextKey(ctx, constant.ContextKeyRequestStartTime, requestStart)
+	info := &RelayInfo{
+		IsStream:          true,
+		StartTime:         requestStart,
+		FirstResponseTime: firstAttemptResponse,
+		isFirstResponse:   false,
+	}
+
+	info.RestartAttemptTiming(ctx)
+
+	assert.True(t, info.StartTime.After(firstAttemptResponse))
+	assert.Equal(t, info.StartTime, common.GetContextKeyTime(ctx, constant.ContextKeyRequestStartTime))
+	assert.False(t, info.HasSendResponse())
+	assert.Zero(t, info.FirstResponseSeconds())
+
+	info.SetFirstResponseTime()
+	assert.False(t, info.FirstResponseTime.Before(info.StartTime))
 }
