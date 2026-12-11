@@ -192,7 +192,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	relayInfo.RetryIndex = 0
 	relayInfo.LastError = nil
 
+	// A same-channel retry-override keeps the retry counter unchanged, so the
+	// first attempt cannot be told apart by GetRetry().
+	firstAttempt := true
 	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+		if !firstAttempt {
+			relayInfo.RestartAttemptTiming(c)
+		}
+		firstAttempt = false
 		// Channel selection and each attempt start from the client's original body.
 		keyRename.restore(c, relayInfo)
 		relayInfo.StreamStatus = nil
