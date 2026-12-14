@@ -96,7 +96,11 @@ type Row struct {
 	StatGroupRatio    float64 `json:"stat_group_ratio"`
 	CustomerStatQuota int     `json:"customer_stat_quota"`
 	CustomerDiscount  float64 `json:"customer_discount"`
-	Other             string  `json:"other"`
+	// AdjustFlags is the bitmask of request adjustments that actually took
+	// effect. The cluster table needs the matching column; until it is added,
+	// a missing key lands at its DEFAULT (0) rather than failing the ship.
+	AdjustFlags uint64 `json:"adjust_flags"`
+	Other       string `json:"other"`
 
 	// XInstanceName is the cluster table's leading ORDER BY column; several
 	// instances share one table. Ship fills it in, callers leave it zero.

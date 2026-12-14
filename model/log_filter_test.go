@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,6 +113,87 @@ func TestLogLikeConditionDialectCompatibility(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "model_name LIKE ? ESCAPE '!'", condition)
 	assert.Equal(t, `gpt\!_%`, pattern)
+}
+
+// TestLogFilterAdjustFlagsDatabaseMatrix pins the bitmask filter for request
+// adjustments on every supported log database: include matches any selected
+// flag (OR), multiple selections narrow only when a row has one of them, and
+// exclude drops rows carrying any selected flag.
+func TestLogFilterAdjustFlagsDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			var driver gorm.Dialector
+			switch dialect {
+			case "sqlite":
+				driver = sqlite.Open(":memory:")
+			case "mysql":
+				dsn := os.Getenv("TEST_MYSQL_DSN")
+				if dsn == "" {
+					t.Skip("TEST_MYSQL_DSN is not configured")
+				}
+				driver = mysql.Open(dsn)
+			case "postgres":
+				dsn := os.Getenv("TEST_POSTGRES_DSN")
+				if dsn == "" {
+					t.Skip("TEST_POSTGRES_DSN is not configured")
+				}
+				driver = postgres.Open(dsn)
+			}
+			db, err := gorm.Open(driver, &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			sqlDB.SetMaxOpenConns(1)
+			previousType := common.LogDatabaseType()
+			common.SetLogDatabaseType(common.DatabaseType(dialect))
+			t.Cleanup(func() {
+				common.SetLogDatabaseType(previousType)
+				assert.NoError(t, sqlDB.Close())
+			})
+
+			switch dialect {
+			case "postgres":
+				db = db.Begin()
+				require.NoError(t, db.Error)
+				t.Cleanup(func() { assert.NoError(t, db.Rollback().Error) })
+				schemaName := fmt.Sprintf("log_adjust_%d", time.Now().UnixNano())
+				require.NoError(t, db.Exec("CREATE SCHEMA ?", clause.Table{Name: schemaName}).Error)
+				require.NoError(t, db.Exec("SET LOCAL search_path TO ?", clause.Table{Name: schemaName}).Error)
+			case "mysql":
+				require.False(t, db.Migrator().HasTable("logs"), "TEST_MYSQL_DSN must point at a scratch database")
+				t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&Log{})) })
+			}
+			require.NoError(t, db.AutoMigrate(&Log{}))
+
+			normalize := uint64(relaycommon.AdjustmentNormalizeContentShape)
+			fallback := uint64(relaycommon.AdjustmentFallbackCacheBreakpoint)
+			forceTTL := uint64(relaycommon.AdjustmentForceExtendedTTL)
+			require.NoError(t, db.Create([]Log{
+				{Id: 1, Type: LogTypeConsume, AdjustFlags: normalize},
+				{Id: 2, Type: LogTypeConsume, AdjustFlags: normalize | fallback},
+				{Id: 3, Type: LogTypeError, AdjustFlags: forceTTL},
+				{Id: 4, Type: LogTypeConsume, AdjustFlags: 0},
+			}).Error)
+
+			findIDs := func(filter LogFilter) []int {
+				query, applyErr := filter.apply(db.Model(&Log{}))
+				require.NoError(t, applyErr)
+				var ids []int
+				require.NoError(t, query.Order("id").Pluck("id", &ids).Error)
+				return ids
+			}
+
+			assert.Equal(t, []int{1, 2}, findIDs(LogFilter{AdjustFlags: normalize}))
+			// Include is ANY-of: selecting normalize + force keeps all rows
+			// carrying either flag, not only rows carrying both.
+			assert.Equal(t, []int{1, 2, 3}, findIDs(LogFilter{AdjustFlags: normalize | forceTTL}))
+			assert.Equal(t, []int{2}, findIDs(LogFilter{AdjustFlags: fallback}))
+			assert.Empty(t, findIDs(LogFilter{AdjustFlags: uint64(relaycommon.AdjustmentStableBaseBreakpoint)}))
+			// Exclude drops rows carrying any selected flag.
+			assert.Equal(t, []int{3, 4}, findIDs(LogFilter{AdjustFlags: normalize, AdjustFlagsExclude: true}))
+			assert.Equal(t, []int{4}, findIDs(LogFilter{AdjustFlags: normalize | forceTTL, AdjustFlagsExclude: true}))
+		})
+	}
 }
 
 // TestRetryOverrideLogIsAdminOnly pins the visibility contract of the

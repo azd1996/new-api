@@ -30,6 +30,8 @@ const adminSearch = {
   sessionIdSourceOp: 'exclude',
   retryRule: 'case2, a',
   retryRuleOp: 'exclude',
+  adjustFlags: 'normalize_content_shape,force_extended_ttl',
+  adjustFlagsOp: 'exclude',
 }
 
 describe('usage log admin filter params', () => {
@@ -51,6 +53,8 @@ describe('usage log admin filter params', () => {
       session_id_source_op: 'exclude',
       retry_rule: 'case2, a',
       retry_rule_op: 'exclude',
+      adjust_flags: 'normalize_content_shape,force_extended_ttl',
+      adjust_flags_op: 'exclude',
     })
   })
 
@@ -71,6 +75,8 @@ describe('usage log admin filter params', () => {
     expect(params.session_id_source_op).toBeUndefined()
     expect(params.retry_rule).toBeUndefined()
     expect(params.retry_rule_op).toBeUndefined()
+    expect(params.adjust_flags).toBeUndefined()
+    expect(params.adjust_flags_op).toBeUndefined()
   })
 
   test('ignores a retry flag that is neither true nor false', () => {

@@ -1,0 +1,689 @@
+{
+    "operations": [
+        {
+            "mode": "regex_replace",
+            "description": "system为数组且首段text存在时才trim；Anthropic原生API对纯空白文本同样报 text content blocks must contain non-whitespace text，先trim才能让空system删除规则命中",
+            "path": "system.0.text",
+            "from": "^\\s+|\\s+$",
+            "to": "",
+            "conditions": [
+                {
+                    "path": "system.0.text",
+                    "mode": "prefix",
+                    "value": ""
+                }
+            ],
+            "logic": "OR"
+        },
+        {
+            "description": "system为数组且首段为空时则删除system，避免原生API 400 text content blocks must be non-empty",
+            "mode": "delete",
+            "path": "system",
+            "conditions": [
+                {
+                    "path": "system.0.text",
+                    "mode": "full",
+                    "value": ""
+                }
+            ],
+            "logic": "OR"
+        },
+        {
+            "description": "thinking的enabled to adaptive参数适配（模型能力，与传输无关）",
+            "mode": "set",
+            "path": "output_config",
+            "value": {
+                "effort": "medium"
+            },
+            "conditions": [
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "enabled"
+                },
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-sonnet-5"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "thinking的enabled to adaptive参数适配（模型能力，与传输无关）",
+            "mode": "set",
+            "path": "thinking",
+            "value": {
+                "type": "adaptive"
+            },
+            "conditions": [
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "enabled"
+                },
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-sonnet-5"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "thinking的enabled to adaptive参数适配（模型能力，与传输无关）",
+            "mode": "set",
+            "path": "output_config",
+            "value": {
+                "effort": "medium"
+            },
+            "conditions": [
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "enabled"
+                },
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-5"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "thinking的enabled to adaptive参数适配（模型能力，与传输无关）",
+            "mode": "set",
+            "path": "thinking",
+            "value": {
+                "type": "adaptive"
+            },
+            "conditions": [
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "enabled"
+                },
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-5"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-haiku-5-5: enabled转adaptive前补默认effort=medium，保留客户端已有effort及output_config其它字段",
+            "mode": "set",
+            "path": "output_config.effort",
+            "value": "medium",
+            "keep_origin": true,
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-haiku-5-5"
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "enabled"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-haiku-5-5: 不支持手动enabled thinking，整段替换为adaptive以移除budget_tokens等旧字段；合法disabled保留",
+            "mode": "set",
+            "path": "thinking",
+            "value": {
+                "type": "adaptive"
+            },
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-haiku-5-5"
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "enabled"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-opus-4-7: 模型仅支持thinking.type=adaptive，disabled/enabled等会400；thinking存在且type不存在或!=adaptive时补output_config.effort",
+            "mode": "set",
+            "path": "output_config.effort",
+            "value": "medium",
+            "keep_origin": true,
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-4-7"
+                },
+                {
+                    "path": "thinking",
+                    "mode": "contains",
+                    "value": ""
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "adaptive",
+                    "invert": true,
+                    "pass_missing_key": true
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-opus-4-7: thinking存在且type不存在或!=adaptive时统一转adaptive",
+            "mode": "set",
+            "path": "thinking",
+            "value": {
+                "type": "adaptive"
+            },
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-4-7"
+                },
+                {
+                    "path": "thinking",
+                    "mode": "contains",
+                    "value": ""
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "adaptive",
+                    "invert": true,
+                    "pass_missing_key": true
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-opus-4-8: 模型仅支持thinking.type=adaptive；thinking存在且type不存在或!=adaptive时补output_config.effort",
+            "mode": "set",
+            "path": "output_config.effort",
+            "value": "medium",
+            "keep_origin": true,
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-4-8"
+                },
+                {
+                    "path": "thinking",
+                    "mode": "contains",
+                    "value": ""
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "adaptive",
+                    "invert": true,
+                    "pass_missing_key": true
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-opus-4-8: thinking存在且type不存在或!=adaptive时统一转adaptive",
+            "mode": "set",
+            "path": "thinking",
+            "value": {
+                "type": "adaptive"
+            },
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-4-8"
+                },
+                {
+                    "path": "thinking",
+                    "mode": "contains",
+                    "value": ""
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "adaptive",
+                    "invert": true,
+                    "pass_missing_key": true
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-opus-5: 模型仅支持thinking.type=adaptive；thinking存在且type不存在或!=adaptive时补output_config.effort",
+            "mode": "set",
+            "path": "output_config.effort",
+            "value": "medium",
+            "keep_origin": true,
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-5"
+                },
+                {
+                    "path": "thinking",
+                    "mode": "contains",
+                    "value": ""
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "adaptive",
+                    "invert": true,
+                    "pass_missing_key": true
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-opus-5: thinking存在且type不存在或!=adaptive时统一转adaptive",
+            "mode": "set",
+            "path": "thinking",
+            "value": {
+                "type": "adaptive"
+            },
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-5"
+                },
+                {
+                    "path": "thinking",
+                    "mode": "contains",
+                    "value": ""
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "adaptive",
+                    "invert": true,
+                    "pass_missing_key": true
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "format字段不再被支持（模型能力，与传输无关）",
+            "path": "output_config.format",
+            "mode": "delete",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-5"
+                }
+            ]
+        },
+        {
+            "description": "claude-opus-5-5/claude-sonnet-5-5: 不支持强制tool_choice(any/tool)，仅auto/none；tool_choice存在且type既非auto也非none时统一改成auto(保留想用工具的意图，而非用none禁用)，避免400 does not support forced tool_choice",
+            "mode": "set",
+            "path": "tool_choice",
+            "value": {
+                "type": "auto"
+            },
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                },
+                {
+                    "path": "model",
+                    "mode": "contains",
+                    "value": "-5-5"
+                },
+                {
+                    "path": "tool_choice",
+                    "mode": "contains",
+                    "value": ""
+                },
+                {
+                    "path": "tool_choice.type",
+                    "mode": "full",
+                    "value": "auto",
+                    "invert": true
+                },
+                {
+                    "path": "tool_choice.type",
+                    "mode": "full",
+                    "value": "none",
+                    "invert": true
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-opus-5: thinking.display仅非法值(非summarized/omitted)兜底改为summarized，合法值保留，避免原生API 400",
+            "mode": "set",
+            "path": "thinking.display",
+            "value": "summarized",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                },
+                {
+                    "path": "thinking.display",
+                    "mode": "full",
+                    "value": "summarized",
+                    "invert": true
+                },
+                {
+                    "path": "thinking.display",
+                    "mode": "full",
+                    "value": "omitted",
+                    "invert": true
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-: 存在context_management时给anthropic-beta追加context-management-2025-06-27（Anthropic原生API同样要求该beta头）",
+            "mode": "set_header",
+            "path": "anthropic-beta",
+            "value": {
+                "$append": [
+                    "context-management-2025-06-27"
+                ]
+            },
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                },
+                {
+                    "path": "context_management",
+                    "mode": "contains",
+                    "value": ""
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-sonnet-5-5: 关闭thinking需用type=between_tools而非disabled，避免400（模型能力，与传输无关）",
+            "mode": "set",
+            "path": "thinking.type",
+            "value": "between_tools",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-sonnet-5-5"
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "disabled"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-sonnet-5-5: thinking.type=between_tools时不允许display(400 thinking.between_tools.display: Extra inputs are not permitted)。须在disabled→between_tools转换之后执行，清掉display兜底规则补上的字段",
+            "mode": "delete",
+            "path": "thinking.display",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "between_tools"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-haiku-5-5: disabled模式不允许thinking.display；放在display兜底规则之后清理，保留disabled关闭thinking的意图",
+            "mode": "delete",
+            "path": "thinking.display",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-haiku-5-5"
+                },
+                {
+                    "path": "thinking.type",
+                    "mode": "full",
+                    "value": "disabled"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-: Anthropic原生API同样不接受messages里的developer角色(只允许user/assistant/system)，把role精确等于developer的逐条改写成user，保留该条内容；用^developer$锚定，不误伤其它角色。性能gate：第2个条件用gjson查询messages.#(role==\"developer\")探测请求里是否真有developer角色，没有则整条跳过(不展开messages.*.role通配、不逐条sjson重写)，developer角色极罕见故绝大多数请求零成本",
+            "mode": "regex_replace",
+            "path": "messages.*.role",
+            "from": "^developer$",
+            "to": "user",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                },
+                {
+                    "path": "messages.#(role==\"developer\").role",
+                    "mode": "full",
+                    "value": "developer"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "仅老模型(claude-3、sonnet-4、haiku-4、opus-4-1~4-7等)不支持messages里的system角色，逐个删除；新模型(fable/mythos-5、opus-5、sonnet-5、haiku-5、opus-4-8)已支持mid-conversation system，其cache_control断点必须保留，不删除",
+            "mode": "prune_objects",
+            "path": "messages",
+            "value": {
+                "where": {
+                    "role": "system"
+                },
+                "recursive": false
+            },
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "regex",
+                    "value": "^(claude-(fable|mythos)-5|claude-opus-5|claude-opus-4-8|claude-sonnet-5-5|claude-haiku-5-5)",
+                    "invert": true
+                }
+            ]
+        },
+        {
+            "description": "claude-: 删除空的text内容块(type==text且text为空)，避免原生API 400 text content blocks must be non-empty；只扫content数组且不递归，避免误入tool_use.input触发类型比较崩溃",
+            "mode": "prune_objects",
+            "path": "messages.*.content",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                }
+            ],
+            "value": {
+                "logic": "AND",
+                "recursive": false,
+                "conditions": [
+                    {
+                        "path": "type",
+                        "mode": "full",
+                        "value": "text"
+                    },
+                    {
+                        "path": "text",
+                        "mode": "full",
+                        "value": ""
+                    }
+                ]
+            }
+        },
+        {
+            "description": "claude-: 删除没有thinking文本的thinking块(type==thinking且thinking为空或缺失)，避免原生API 400 each thinking block must contain thinking；只扫content数组不递归",
+            "mode": "prune_objects",
+            "path": "messages.*.content",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                }
+            ],
+            "value": {
+                "logic": "AND",
+                "recursive": false,
+                "conditions": [
+                    {
+                        "path": "type",
+                        "mode": "full",
+                        "value": "thinking"
+                    },
+                    {
+                        "path": "thinking",
+                        "mode": "full",
+                        "value": "",
+                        "pass_missing_key": true
+                    }
+                ]
+            }
+        },
+        {
+            "description": "claude-: 删除content为空数组([])的message(任意index/role)，避免原生API 400 non-empty content。放行中段system消息后，被前面空text/空thinking块清理清空了content的system消息(或客户端发的空content)会漏到上游；content.#==0判空，string内容不会误伤；须在空text块/空thinking块清理之后、messages.0占位与prefill删除之前执行",
+            "mode": "prune_objects",
+            "path": "messages",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                }
+            ],
+            "value": {
+                "logic": "AND",
+                "recursive": false,
+                "conditions": [
+                    {
+                        "path": "content.#",
+                        "mode": "full",
+                        "value": 0
+                    }
+                ]
+            }
+        },
+        {
+            "description": "claude-: messages.0 content为空数组([])时补占位，避免原生API 400 non-empty content。用content.#==0做类型安全判空，content为非空数组或字符串时都不会触发类型比较崩溃",
+            "mode": "set",
+            "path": "messages.0.content",
+            "value": ".",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-"
+                },
+                {
+                    "path": "messages.0.content.#",
+                    "mode": "full",
+                    "value": 0
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-opus-5: 不支持assistant消息预填充(prefill)，对话必须以user消息结尾。末条消息role==assistant时删除它使对话落回上一条user(该模型无法保留prefill意图)；放在所有messages清洗之后，前缀claude-opus-5含opus-5/opus-5-5",
+            "mode": "delete",
+            "path": "messages.-1",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-opus-5"
+                },
+                {
+                    "path": "messages.-1.role",
+                    "mode": "full",
+                    "value": "assistant"
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude-sonnet-4-6: max_tokens最大为64000，超过上限时压到64000，避免原生API报错",
+            "mode": "set",
+            "path": "max_tokens",
+            "value": 64000,
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "prefix",
+                    "value": "claude-sonnet-4-6"
+                },
+                {
+                    "path": "max_tokens",
+                    "mode": "gt",
+                    "value": 64000
+                }
+            ],
+            "logic": "AND"
+        },
+        {
+            "description": "claude 新世代(opus-5/sonnet-5 及 opus-4-6/4-7/4-8)已弃用temperature，存在即删除，避免400 temperature is deprecated for this model。按精确型号匹配，不放宽到老的 opus-4/4-1(它们仍支持temperature)",
+            "mode": "delete",
+            "path": "temperature",
+            "conditions": [
+                {
+                    "path": "model",
+                    "mode": "contains",
+                    "value": "claude-fable-5"
+                },
+                {
+                    "path": "model",
+                    "mode": "contains",
+                    "value": "claude-opus-5"
+                },
+                {
+                    "path": "model",
+                    "mode": "contains",
+                    "value": "claude-sonnet-5"
+                },
+                {
+                    "path": "model",
+                    "mode": "contains",
+                    "value": "claude-opus-4-6"
+                },
+                {
+                    "path": "model",
+                    "mode": "contains",
+                    "value": "claude-opus-4-7"
+                },
+                {
+                    "path": "model",
+                    "mode": "contains",
+                    "value": "claude-opus-4-8"
+                }
+            ],
+            "logic": "OR"
+        }
+    ]
+}

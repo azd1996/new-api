@@ -101,6 +101,7 @@ import {
   isTimingLogType,
 } from '../../lib/utils'
 import { USAGE_BILLING_PATH, type LogOtherData } from '../../types'
+import { ADJUSTMENT_OPTIONS } from '../../constants'
 import { ResponseModelDetails } from '../model-badge'
 import { PluginAuthorLink } from '../plugin-author-link'
 import { CacheSkeletonDialog } from './cache-skeleton-dialog'
@@ -1184,6 +1185,25 @@ export function DetailsDialog(props: DetailsDialogProps) {
               />
             </DetailSection>
           )}
+
+        {/* Request adjustments that actually took effect (admin only) */}
+        {props.isAdmin && adminInfo?.adjust_flags?.length ? (
+          <DetailSection label={t('Request Adjustments')}>
+            {adminInfo.adjust_flags.map((token) => {
+              const option = ADJUSTMENT_OPTIONS.find(
+                (item) => item.value === token
+              )
+              return (
+                <DetailRow
+                  key={token}
+                  label={option ? t(option.label) : token}
+                  value={token}
+                  mono
+                />
+              )
+            })}
+          </DetailSection>
+        ) : null}
 
         {/* Retry-override details for audits and the triggering error */}
         {retryOverride && (

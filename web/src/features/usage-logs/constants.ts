@@ -108,6 +108,25 @@ export const SESSION_ID_SOURCE_OPTIONS = [
 ] as const
 
 // ============================================================================
+// Request Adjustments
+// ============================================================================
+
+/**
+ * Request adjustments the gateway may apply to a relay attempt. Values must
+ * match the tokens in relay/common/adjust_flags.go; labels are i18n keys.
+ * The backend sets a flag only when the adjustment actually changed the
+ * request, not merely when it was configured.
+ */
+export const ADJUSTMENT_OPTIONS = [
+  { value: 'normalize_content_shape', label: 'Normalize content shape' },
+  { value: 'fallback_cache_breakpoint', label: 'Fallback cache breakpoint' },
+  { value: 'fix_volatile_breakpoint', label: 'Fix volatile breakpoint' },
+  { value: 'stable_base_breakpoint', label: 'Stable base breakpoint' },
+  { value: 'retain_previous_breakpoint', label: 'Retain previous breakpoint' },
+  { value: 'force_extended_ttl', label: 'Force extended TTL' },
+] as const
+
+// ============================================================================
 // Time Range Presets
 // ============================================================================
 

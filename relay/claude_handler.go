@@ -222,6 +222,7 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 				logClaudeCacheStepError(c, "normalize_content_shape", ferr)
 			} else if shapeNormalized {
 				jsonData = out
+				info.AdjustFlags |= relaycommon.AdjustmentNormalizeContentShape
 			}
 		}
 		if cachePolicy.FallbackCacheBreakpoint.Enabled {
@@ -231,6 +232,7 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 				jsonData = out
 				if fallbackAdded {
 					cacheBreakpointFix = cacheBreakpointAdded
+					info.AdjustFlags |= relaycommon.AdjustmentFallbackCacheBreakpoint
 				}
 			}
 		}
@@ -241,6 +243,7 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 				jsonData = out
 				if volatileFix != "" {
 					cacheBreakpointFix = volatileFix
+					info.AdjustFlags |= relaycommon.AdjustmentFixVolatileBreakpoint
 				}
 			}
 		}
@@ -249,8 +252,11 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 				logClaudeCacheStepError(c, "stable_base_breakpoint", ferr)
 			} else {
 				jsonData = out
-				if baseAdded && cacheBreakpointFix == "" {
-					cacheBreakpointFix = cacheBreakpointAdded
+				if baseAdded {
+					info.AdjustFlags |= relaycommon.AdjustmentStableBaseBreakpoint
+					if cacheBreakpointFix == "" {
+						cacheBreakpointFix = cacheBreakpointAdded
+					}
 				}
 			}
 		}
@@ -263,10 +269,13 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 			}
 			previous := getClaudeCacheBreakpointState(key, time.Now())
 			if previous != nil {
-				if out, _, ferr := retainClaudeCacheBreakpoints(jsonData, previous); ferr != nil {
+				if out, retained, ferr := retainClaudeCacheBreakpoints(jsonData, previous); ferr != nil {
 					logClaudeCacheStepError(c, "retain_previous_breakpoint", ferr)
 				} else {
 					jsonData = out
+					if retained {
+						info.AdjustFlags |= relaycommon.AdjustmentRetainPreviousBreakpoint
+					}
 				}
 			}
 		}
@@ -285,9 +294,13 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		// extended cache TTL beta header. Only list models that support 1h, else
 		// Bedrock returns ValidationException.
 		if cachePolicy.ForceExtendedTTL.Enabled {
-			jsonData, err = forceClaudeCacheControlTTL(jsonData, claudeExtendedCacheTTL)
+			var ttlChanged bool
+			jsonData, ttlChanged, err = forceClaudeCacheControlTTL(jsonData, claudeExtendedCacheTTL)
 			if err != nil {
 				return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+			}
+			if ttlChanged {
+				info.AdjustFlags |= relaycommon.AdjustmentForceExtendedTTL
 			}
 			c.Request.Header.Set("anthropic-beta", mergeAnthropicBeta(c.Request.Header.Get("anthropic-beta"), claudeExtendedCacheBeta))
 		}
@@ -487,20 +500,26 @@ const (
 // forceClaudeCacheControlTTL rewrites the ttl of every existing cache_control
 // breakpoint (in system, tools and message content blocks) to the given value.
 // It does not create new breakpoints; blocks without cache_control are left
-// untouched. The block's existing "type" (ephemeral) is preserved.
-func forceClaudeCacheControlTTL(jsonData []byte, ttl string) ([]byte, error) {
+// untouched. The block's existing "type" (ephemeral) is preserved. It reports
+// whether any ttl actually changed, so callers can flag a real rewrite rather
+// than a configured no-op.
+func forceClaudeCacheControlTTL(jsonData []byte, ttl string) ([]byte, bool, error) {
 	var err error
+	changed := false
 	paths := claudeCacheControlPaths(jsonData)
 	if gjson.GetBytes(jsonData, "cache_control").IsObject() {
 		paths = append(paths, "cache_control")
 	}
 	for _, path := range paths {
+		if gjson.GetBytes(jsonData, path+".ttl").String() != ttl {
+			changed = true
+		}
 		jsonData, err = sjson.SetBytes(jsonData, path+".ttl", ttl)
 		if err != nil {
-			return jsonData, err
+			return jsonData, changed, err
 		}
 	}
-	return jsonData, nil
+	return jsonData, changed, nil
 }
 
 // claudeCacheControlPaths returns the sjson paths of every cache_control object

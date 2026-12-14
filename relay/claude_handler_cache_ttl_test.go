@@ -324,8 +324,9 @@ func TestClaudeFallbackCacheBreakpoint(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, addedAgain)
 			assert.Equal(t, string(out), string(again))
-			extended, err := forceClaudeCacheControlTTL(out, "1h")
+			extended, ttlChanged, err := forceClaudeCacheControlTTL(out, "1h")
 			require.NoError(t, err)
+			require.True(t, ttlChanged)
 			assert.Equal(t, "1h", gjson.GetBytes(extended, tc.path+".cache_control.ttl").String())
 		})
 	}
@@ -436,8 +437,9 @@ func TestFixClaudeCacheBreakpointsCountsAutomaticSlot(t *testing.T) {
 
 func TestForceClaudeCacheControlTTL(t *testing.T) {
 	t.Run("rewrites automatic trailing cache TTL", func(t *testing.T) {
-		out, err := forceClaudeCacheControlTTL([]byte(`{"cache_control":{"type":"ephemeral","ttl":"5m"},"messages":[{"role":"user","content":"hi"}]}`), "1h")
+		out, ttlChanged, err := forceClaudeCacheControlTTL([]byte(`{"cache_control":{"type":"ephemeral","ttl":"5m"},"messages":[{"role":"user","content":"hi"}]}`), "1h")
 		require.NoError(t, err)
+		require.True(t, ttlChanged)
 		assert.Equal(t, "1h", gjson.GetBytes(out, "cache_control.ttl").String())
 		assert.Equal(t, "ephemeral", gjson.GetBytes(out, "cache_control.type").String())
 		assert.Empty(t, claudeCacheControlPaths(out))
@@ -451,8 +453,9 @@ func TestForceClaudeCacheControlTTL(t *testing.T) {
 				{"role":"assistant","content":"plain string, no breakpoint"}
 			]
 		}`
-		out, err := forceClaudeCacheControlTTL([]byte(body), "1h")
+		out, ttlChanged, err := forceClaudeCacheControlTTL([]byte(body), "1h")
 		require.NoError(t, err)
+		require.True(t, ttlChanged)
 
 		assert.Equal(t, "1h", gjson.GetBytes(out, "system.0.cache_control.ttl").String())
 		assert.Equal(t, "ephemeral", gjson.GetBytes(out, "system.0.cache_control.type").String(), "type preserved")
@@ -462,15 +465,17 @@ func TestForceClaudeCacheControlTTL(t *testing.T) {
 
 	t.Run("leaves bodies without cache_control untouched", func(t *testing.T) {
 		body := `{"system":[{"type":"text","text":"S"}],"messages":[{"role":"user","content":"hi"}]}`
-		out, err := forceClaudeCacheControlTTL([]byte(body), "1h")
+		out, ttlChanged, err := forceClaudeCacheControlTTL([]byte(body), "1h")
 		require.NoError(t, err)
+		require.False(t, ttlChanged)
 		assert.JSONEq(t, body, string(out))
 	})
 
 	t.Run("string system does not panic", func(t *testing.T) {
 		body := `{"system":"plain","messages":[]}`
-		out, err := forceClaudeCacheControlTTL([]byte(body), "1h")
+		out, ttlChanged, err := forceClaudeCacheControlTTL([]byte(body), "1h")
 		require.NoError(t, err)
+		require.False(t, ttlChanged)
 		assert.JSONEq(t, body, string(out))
 	})
 }

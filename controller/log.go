@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
@@ -124,6 +125,10 @@ func logFilterFromQuery(c *gin.Context, admin bool) (model.LogFilter, error) {
 		}
 		filter.DownstreamTraceTag = c.Query("downstream_trace_tag")
 		filter.ErrorSignatureHash = c.Query("error_signature_hash")
+		// adjust_flags carries comma-separated adjustment tokens, translated
+		// into the bitmask column by relay/common. Unknown tokens are ignored.
+		filter.AdjustFlags = uint64(relaycommon.ParseAdjustmentFlags(logFilterValues(c, "adjust_flags")))
+		filter.AdjustFlagsExclude = logFilterExclude(c, "adjust_flags")
 		// retry_triggered is a tri-state admin filter: absent = no filter; only
 		// the canonical "true"/"false" select retry / non-retry error logs.
 		switch c.Query("retry_triggered") {

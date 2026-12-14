@@ -86,11 +86,14 @@ func PreviewClaudeCacheOptimization(body []byte, policy model.CustomerClaudeCach
 		result.ChangedSteps = append(result.ChangedSteps, "clear_at_cleanup")
 	}
 	if policy.ForceExtendedTTL.Enabled {
-		if body, err = forceClaudeCacheControlTTL(body, claudeExtendedCacheTTL); err != nil {
+		var ttlChanged bool
+		if body, ttlChanged, err = forceClaudeCacheControlTTL(body, claudeExtendedCacheTTL); err != nil {
 			return nil, err
 		}
 		result.Headers["anthropic-beta"] = mergeAnthropicBeta(result.Headers["anthropic-beta"], claudeExtendedCacheBeta)
-		result.ChangedSteps = append(result.ChangedSteps, "force_extended_ttl")
+		if ttlChanged {
+			result.ChangedSteps = append(result.ChangedSteps, "force_extended_ttl")
+		}
 	}
 	result.Body = body
 	return result, nil

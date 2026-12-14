@@ -71,6 +71,9 @@ const usageLogsSearchSchema = z.object({
   // display-only label.
   errorSignatureHash: z.string().optional().catch(''),
   errorSignature: z.string().optional().catch(''),
+  // Request adjustments that actually took effect (admin-only).
+  adjustFlags: z.string().optional().catch(''),
+  adjustFlagsOp: z.enum(['include', 'exclude']).optional().catch('include'),
   startTime: z.number().optional(),
   endTime: z.number().optional(),
 })

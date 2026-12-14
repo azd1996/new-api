@@ -56,6 +56,7 @@ func TestShipLogMapsEveryLogField(t *testing.T) {
 		StatGroupRatio:    0.5,
 		CustomerStatQuota: 111,
 		CustomerDiscount:  0.25,
+		AdjustFlags:       112,
 		Other:             `{"matched_tier":"standard"}`,
 	}
 	shipLog(log)
@@ -97,6 +98,7 @@ func TestShipLogMapsEveryLogField(t *testing.T) {
 		StatGroupRatio:    0.5,
 		CustomerStatQuota: 111,
 		CustomerDiscount:  0.25,
+		AdjustFlags:       112,
 		Other:             `{"matched_tier":"standard"}`,
 		XInstanceName:     "log_test3",
 	}, envelope.Data)

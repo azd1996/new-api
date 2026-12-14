@@ -89,6 +89,10 @@ export interface CommonLogFilters extends CommonFilters {
   // indexed backend filter; errorSignature is a human-readable label only.
   errorSignatureHash?: string
   errorSignature?: string
+  // Request adjustments that actually took effect, as comma-separated tokens
+  // (admin-only). Mirrors other.admin_info.adjust_flags.
+  adjustFlags?: string
+  adjustFlagsOp?: LogFilterOperator
 }
 
 /**
@@ -237,6 +241,8 @@ export interface LogOtherData {
     }
     // Error logs: whether this failed attempt fired an error-triggered retry.
     retry_triggered?: boolean
+    // Tokens of the request adjustments that actually took effect (admin-only).
+    adjust_flags?: string[]
     // Retry-override audit (type=8) and the matching rule on error logs.
     retry_override?: {
       action?: string
@@ -601,6 +607,8 @@ export interface GetLogsParams extends TokenRangeParams {
   status_code?: number
   error_keyword?: string
   error_signature_hash?: string
+  adjust_flags?: string
+  adjust_flags_op?: LogFilterOperator
 }
 
 // GetLogsParams plus the session list's own sort params.
@@ -648,6 +656,8 @@ export interface GetLogStatsParams extends TokenRangeParams {
   status_code?: number
   error_keyword?: string
   error_signature_hash?: string
+  adjust_flags?: string
+  adjust_flags_op?: LogFilterOperator
 }
 
 export interface GetLogStatsResponse {

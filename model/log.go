@@ -305,6 +305,13 @@ type Log struct {
 	// indexed column (error logs) so the admin log list can filter attempts that
 	// fired an error-triggered retry-override. Reporting-only; never billed.
 	RetryTriggered bool `json:"retry_triggered" gorm:"not null;default:false;index:idx_logs_retry_triggered"`
+	// AdjustFlags duplicates other.admin_info.adjust_flags_mask as a bitmask so
+	// logs can be filtered by the request adjustments that actually took effect
+	// (normalize_content_shape, fallback_cache_breakpoint, ...) without a LIKE
+	// scan over the unindexed Other blob. Bit-containment tests cannot use a
+	// B-tree index, so none is defined; log queries are always time-bounded.
+	// Rows predating the column read as 0. Admin-only.
+	AdjustFlags uint64 `json:"adjust_flags,omitempty" gorm:"default:0"`
 	// RawQuota/StatQuota/StatGroupRatio/CustomerStatQuota/CustomerDiscount
 	// duplicate the reporting-only raw/discounted amounts from the Other JSON
 	// (admin_info) into real columns (consume logs only), written alongside the
@@ -386,6 +393,7 @@ func shipLog(log *Log) {
 		StatGroupRatio:    log.StatGroupRatio,
 		CustomerStatQuota: log.CustomerStatQuota,
 		CustomerDiscount:  log.CustomerDiscount,
+		AdjustFlags:       log.AdjustFlags,
 		Other:             log.Other,
 	})
 	if err != nil {
@@ -414,6 +422,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 		logs[i].CustomerId = ""
 		logs[i].DownstreamRequestId = ""
 		logs[i].NodeName = ""
+		logs[i].AdjustFlags = 0
 		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityUser)
 	}
 	assignDisplayLogIds(logs, startIdx)
@@ -685,10 +694,12 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 	errorSignatureHash := ""
 	retryTriggered := false
 	statusCode := 0
+	adjustFlags := uint64(0)
 	if other != nil {
 		errorSignatureHash, _ = other.adminInfo["error_signature_hash"].(string)
 		retryTriggered, _ = other.adminInfo["retry_triggered"].(bool)
 		statusCode, _ = other.public["status_code"].(int)
+		adjustFlags, _ = other.adminInfo["adjust_flags_mask"].(uint64)
 	}
 	otherStr := other.JSONString()
 	// 判断是否需要记录 IP
@@ -715,6 +726,7 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 		ErrorSignatureHash:  errorSignatureHash,
 		RetryTriggered:      retryTriggered,
 		StatusCode:          statusCode,
+		AdjustFlags:         adjustFlags,
 		Content:             content,
 		PromptTokens:        0,
 		CompletionTokens:    0,
@@ -803,12 +815,14 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	// the request identified a customer via trace tag or API-token binding.
 	var rawQuota, statQuota, customerStatQuota int
 	var statGroupRatio, customerDiscount float64
+	var adjustFlags uint64
 	if other != nil {
 		rawQuota, _ = other.adminInfo["raw_quota"].(int)
 		statQuota, _ = other.adminInfo["stat_quota"].(int)
 		statGroupRatio, _ = other.adminInfo["stat_group_ratio"].(float64)
 		customerStatQuota, _ = other.adminInfo["customer_stat_quota"].(int)
 		customerDiscount, _ = other.adminInfo["customer_discount"].(float64)
+		adjustFlags, _ = other.adminInfo["adjust_flags_mask"].(uint64)
 	}
 	// 判断是否需要记录 IP
 	needRecordIp := false
@@ -851,6 +865,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		StatGroupRatio:    statGroupRatio,
 		CustomerStatQuota: customerStatQuota,
 		CustomerDiscount:  customerDiscount,
+		AdjustFlags:       adjustFlags,
 		Other:             otherStr,
 	}
 	err := createLog(log)
@@ -1040,6 +1055,11 @@ type LogFilter struct {
 	// RetryTriggered, when set, restricts to error logs whose attempt did (true)
 	// or did not (false) fire an error-triggered retry-override. Admin-only.
 	RetryTriggered *bool
+	// AdjustFlags restricts to logs whose recorded request adjustments include
+	// any of the selected bits (or none of them when AdjustFlagsExclude is
+	// true). Bits come from relay/common.AdjustmentFlag. Admin-only.
+	AdjustFlags        uint64
+	AdjustFlagsExclude bool
 	// RequestKeyRenamed restricts to consume and error logs whose request body
 	// had keys renamed by the channel's request body field rename rules (Other
 	// carries "request_key_rename"). Matches the unindexed Other blob, so pair
@@ -1136,6 +1156,25 @@ func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 	}
 	if f.RetryTriggered != nil {
 		tx = tx.Where("logs.type = ? AND logs.retry_triggered = ?", LogTypeError, *f.RetryTriggered)
+	}
+	if f.AdjustFlags != 0 {
+		// Bit-containment cannot use a B-tree index, but the test runs on a
+		// fixed-width integer within the time-range scan instead of scanning
+		// the Other blob. ClickHouse uses bitAnd rather than the & operator.
+		if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
+			if f.AdjustFlagsExclude {
+				tx = tx.Where("bitAnd(logs.adjust_flags, ?) = 0", f.AdjustFlags)
+			} else {
+				tx = tx.Where("bitAnd(logs.adjust_flags, ?) != 0", f.AdjustFlags)
+			}
+		} else {
+			mask := int64(f.AdjustFlags)
+			if f.AdjustFlagsExclude {
+				tx = tx.Where("logs.adjust_flags & ? = 0", mask)
+			} else {
+				tx = tx.Where("logs.adjust_flags & ? <> 0", mask)
+			}
+		}
 	}
 	if f.RequestKeyRenamed {
 		cond, pat := otherFieldPresentCondition("logs.other", "request_key_rename")

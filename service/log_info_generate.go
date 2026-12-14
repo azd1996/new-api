@@ -76,6 +76,13 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 	if relayInfo != nil {
 		// Preserve the real retry index; request_id alone identifies all attempts.
 		other.SetAdmin("relay_attempt", relayInfo.RetryIndex)
+		// Adjustments actually applied to this attempt (not merely configured).
+		// The token list is displayed by the console; adjust_flags_mask is
+		// dual-written to the indexed-free adjust_flags column for filtering.
+		if relayInfo.AdjustFlags != 0 {
+			other.SetAdmin("adjust_flags", relayInfo.AdjustFlags.Tokens())
+			other.SetAdmin("adjust_flags_mask", uint64(relayInfo.AdjustFlags))
+		}
 		if billingModel := relayInfo.GetBillingModelName(); billingModel != "" && billingModel != relayInfo.OriginModelName {
 			other.SetAdmin("billing_model", billingModel)
 		}

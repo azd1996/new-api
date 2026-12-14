@@ -203,6 +203,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		// Channel selection and each attempt start from the client's original body.
 		keyRename.restore(c, relayInfo)
 		relayInfo.StreamStatus = nil
+		// Adjustments are recorded per attempt; a retry starts from the
+		// client's original body, so it must not inherit the previous flags.
+		relayInfo.AdjustFlags = 0
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
 		relayInfo.RetryIndex = retryParam.GetRetry()

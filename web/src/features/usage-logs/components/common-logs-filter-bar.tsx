@@ -56,6 +56,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { getLogNodes } from '../api'
 import {
+  ADJUSTMENT_OPTIONS,
   LOG_TYPE_ALL_VALUE,
   LOG_TYPE_FILTERS,
   SESSION_ID_SOURCE_OPTIONS,
@@ -178,6 +179,8 @@ function buildSearchSourceKey(values: {
   errorKeyword?: unknown
   errorSignatureHash?: unknown
   errorSignature?: unknown
+  adjustFlags?: unknown
+  adjustFlagsOp?: unknown
   promptTokensMin?: unknown
   promptTokensMax?: unknown
   completionTokensMin?: unknown
@@ -215,6 +218,8 @@ function buildSearchSourceKey(values: {
     values.errorKeyword,
     values.errorSignatureHash,
     values.errorSignature,
+    values.adjustFlags,
+    values.adjustFlagsOp,
     values.promptTokensMin,
     values.promptTokensMax,
     values.completionTokensMin,
@@ -306,6 +311,15 @@ export function CommonLogsFilterBar<TData>(
     [t]
   )
 
+  const adjustmentOptions = useMemo(
+    () =>
+      ADJUSTMENT_OPTIONS.map((option) => ({
+        label: t(option.label),
+        value: option.value,
+      })),
+    [t]
+  )
+
   const searchState = useMemo<CommonLogDraft>(() => {
     const { start, end } = getDefaultTimeRange()
     const sourceValues = {
@@ -339,6 +353,8 @@ export function CommonLogsFilterBar<TData>(
       errorKeyword: searchParams.errorKeyword,
       errorSignatureHash: searchParams.errorSignatureHash,
       errorSignature: searchParams.errorSignature,
+      adjustFlags: searchParams.adjustFlags,
+      adjustFlagsOp: searchParams.adjustFlagsOp,
       type: searchParams.type,
       promptTokensMin: searchParams.promptTokensMin,
       promptTokensMax: searchParams.promptTokensMax,
@@ -378,6 +394,8 @@ export function CommonLogsFilterBar<TData>(
       errorKeyword: searchParams.errorKeyword || undefined,
       errorSignatureHash: searchParams.errorSignatureHash || undefined,
       errorSignature: searchParams.errorSignature || undefined,
+      adjustFlags: searchParams.adjustFlags || undefined,
+      adjustFlagsOp: searchParams.adjustFlagsOp || 'include',
       promptTokensMin:
         searchParams.promptTokensMin === undefined
           ? undefined
@@ -431,6 +449,8 @@ export function CommonLogsFilterBar<TData>(
     searchParams.errorKeyword,
     searchParams.errorSignatureHash,
     searchParams.errorSignature,
+    searchParams.adjustFlags,
+    searchParams.adjustFlagsOp,
     searchParams.type,
     searchParams.promptTokensMin,
     searchParams.promptTokensMax,
@@ -537,7 +557,8 @@ export function CommonLogsFilterBar<TData>(
     !!filters.retryRule ||
     !!filters.statusCode ||
     !!filters.errorKeyword ||
-    !!filters.errorSignatureHash
+    !!filters.errorSignatureHash ||
+    !!filters.adjustFlags
 
   const hasTypeFilter = logType !== LOG_TYPE_ALL_VALUE
   const hasAdditionalFilters =
@@ -562,6 +583,7 @@ export function CommonLogsFilterBar<TData>(
       filters.statusCode,
       filters.errorKeyword,
       isAdmin ? filters.errorSignatureHash : undefined,
+      isAdmin ? filters.adjustFlags : undefined,
     ].filter(Boolean).length + tokenRangeFilterCount
   const logTypeItems = useMemo(
     () =>
@@ -918,6 +940,27 @@ export function CommonLogsFilterBar<TData>(
                 fieldLabel={t('Session ID Source')}
                 operator={filters.sessionIdSourceOp}
                 onChange={(value) => handleChange('sessionIdSourceOp', value)}
+              />
+            </div>
+          </LogsFilterField>
+        )}
+        {isAdmin && (
+          <LogsFilterField wide>
+            <div className='flex min-w-0 gap-1'>
+              <MultiSelect
+                options={adjustmentOptions}
+                selected={getFilterValues(filters.adjustFlags)}
+                onChange={(values) =>
+                  handleChange('adjustFlags', serializeFilterValues(values))
+                }
+                placeholder={t('Request Adjustments')}
+                emptyText={t('No option found.')}
+                className='max-h-16 min-h-8 min-w-0 flex-1 overflow-y-auto text-sm leading-5'
+              />
+              <LogFilterModeButton
+                fieldLabel={t('Request Adjustments')}
+                operator={filters.adjustFlagsOp}
+                onChange={(value) => handleChange('adjustFlagsOp', value)}
               />
             </div>
           </LogsFilterField>

@@ -149,6 +149,14 @@ export function buildSearchParams(
         ...(commonFilters.errorSignature && {
           errorSignature: commonFilters.errorSignature,
         }),
+        ...(commonFilters.adjustFlags && {
+          adjustFlags: commonFilters.adjustFlags,
+        }),
+        ...(commonFilters.adjustFlagsOp &&
+        commonFilters.adjustFlagsOp !== 'include' &&
+        commonFilters.adjustFlags
+          ? { adjustFlagsOp: commonFilters.adjustFlagsOp }
+          : {}),
       }
     }
     case 'drawing': {

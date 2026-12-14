@@ -464,6 +464,13 @@ func migrateClickHouseLogDB() error {
 	if err := LOG_DB.Exec("ALTER TABLE logs ADD COLUMN IF NOT EXISTS retry_triggered UInt8 DEFAULT 0").Error; err != nil {
 		return err
 	}
+	// adjust_flags is the bitmask of request adjustments that actually took
+	// effect (normalize_content_shape, fallback_cache_breakpoint, ...). There is
+	// no skip index: bit-containment predicates cannot use bloom filters, and
+	// the log query always narrows by created_at first.
+	if err := LOG_DB.Exec("ALTER TABLE logs ADD COLUMN IF NOT EXISTS adjust_flags UInt64 DEFAULT 0").Error; err != nil {
+		return err
+	}
 	// status_code duplicates other.status_code (error logs only) into a real
 	// column so filtering by it is an exact match instead of a LIKE scan over
 	// the Other blob. Rows predating the column read as 0.
@@ -577,6 +584,7 @@ CREATE TABLE IF NOT EXISTS logs (
 	error_signature_hash String DEFAULT '',
 	retry_triggered UInt8 DEFAULT 0,
 	status_code Int32 DEFAULT 0,
+	adjust_flags UInt64 DEFAULT 0,
 	raw_quota Int32 DEFAULT 0,
 	stat_quota Int32 DEFAULT 0,
 	stat_group_ratio Float64 DEFAULT 0,

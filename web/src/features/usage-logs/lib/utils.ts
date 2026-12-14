@@ -313,6 +313,14 @@ export function buildApiParams(config: {
     ...(isAdmin && searchParams.errorSignatureHash
       ? { error_signature_hash: String(searchParams.errorSignatureHash) }
       : {}),
+    ...(isAdmin && searchParams.adjustFlags
+      ? {
+          adjust_flags: String(searchParams.adjustFlags),
+          ...(searchParams.adjustFlagsOp === 'exclude'
+            ? { adjust_flags_op: 'exclude' as const }
+            : {}),
+        }
+      : {}),
     ...buildTimeRangeParams(searchParams, false),
   }
 

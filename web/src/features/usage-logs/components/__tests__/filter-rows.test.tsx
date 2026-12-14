@@ -292,6 +292,34 @@ it('keeps Session ID Source beside Session ID in the first advanced row', async 
   expect(sourceIndex).toBe(sessionIdIndex + 1)
 })
 
+it('offers the request adjustment tokens with an exclude toggle in the first row', async () => {
+  await renderAdminFilter()
+
+  const adjustmentsRow = rowOf('Request Adjustments')
+  expect(adjustmentsRow).toBe(rowOf('Session ID'))
+
+  const toggle = screen.getByRole('button', { name: 'Request Adjustments: Equals' })
+  await userEvent.click(toggle)
+  expect(
+    screen.getByRole('button', { name: 'Request Adjustments: Exclude' })
+  ).toHaveAttribute('aria-pressed', 'true')
+
+  const combobox = screen.getByRole('combobox', { name: 'Request Adjustments' })
+  await userEvent.click(combobox)
+  for (const label of [
+    'Normalize content shape',
+    'Fallback cache breakpoint',
+    'Fix volatile breakpoint',
+    'Stable base breakpoint',
+    'Retain previous breakpoint',
+    'Force extended TTL',
+  ]) {
+    expect(
+      await screen.findByRole('option', { name: label })
+    ).toBeInTheDocument()
+  }
+})
+
 it('keeps common log filter columns adaptive instead of splitting them into twelve narrow tracks', async () => {
   await renderAdminFilter()
 

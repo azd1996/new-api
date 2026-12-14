@@ -51,6 +51,9 @@ export const usageLogSchema = z.object({
   customer_name: z.string().optional(),
   // Error logs: whether this failed attempt fired an error-triggered retry.
   retry_triggered: z.boolean().optional(),
+  // Bitmask of request adjustments that actually took effect (admin-only).
+  // The display tokens live under other.admin_info.adjust_flags.
+  adjust_flags: z.number().optional(),
   // Amount calibers (top-level log columns). raw_quota is the undiscounted
   // amount, stat_quota applies the channel/stat group ratio, and
   // customer_stat_quota applies the customer discount on top. Optional because

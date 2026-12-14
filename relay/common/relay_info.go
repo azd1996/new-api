@@ -199,6 +199,10 @@ type RelayInfo struct {
 	// RequestKeyRenameAudit lists the request body key renames applied for the
 	// current attempt's channel; written to consume and error logs.
 	RequestKeyRenameAudit []string
+	// AdjustFlags records which request adjustments were actually applied to
+	// the current attempt (not merely configured). Reset at the start of every
+	// attempt and written to consume and error logs; admin-only.
+	AdjustFlags AdjustmentFlag
 
 	// PendingRetryRewrite holds param-override operations to apply once to the
 	// outgoing request body on an error-triggered fallback retry (retry-override).
