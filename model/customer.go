@@ -2,10 +2,14 @@ package model
 
 import (
 	"errors"
+	"maps"
 	"math"
+	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
 
 // Customer maps a downstream customer id (the api_key_id decoded from the
@@ -34,15 +38,116 @@ type Customer struct {
 	UpdatedTime                 int64                            `json:"updated_time" gorm:"bigint"`
 	ClaudeCacheOptimizationJSON string                           `json:"-" gorm:"column:claude_cache_optimization_json;type:text"`
 	ClaudeCacheOptimization     *CustomerClaudeCacheOptimization `json:"claude_cache_optimization" gorm:"-"`
-	SessionIdentityJSON         string                           `json:"-" gorm:"column:session_identity_json;type:text"`
-	SessionIdentity             *common.SessionIdentityConfig    `json:"session_identity" gorm:"-"`
-	LogHeadersJSON              string                           `json:"-" gorm:"column:log_headers_json;type:text"`
+	// ClaudeCacheOptimizationChangedAt records when each rule was last changed
+	// while enabled (keyed by the adjustment tokens in common/constants.go).
+	// It arms the adjustment guard: a 400 shortly after a change is retried
+	// once without the newly changed rules.
+	ClaudeCacheOptimizationChangedAtJSON string                        `json:"-" gorm:"column:claude_cache_optimization_changed_at_json;type:text"`
+	ClaudeCacheOptimizationChangedAt     map[string]int64              `json:"-" gorm:"-"`
+	SessionIdentityJSON                  string                        `json:"-" gorm:"column:session_identity_json;type:text"`
+	SessionIdentity                      *common.SessionIdentityConfig `json:"session_identity" gorm:"-"`
+	LogHeadersJSON                       string                        `json:"-" gorm:"column:log_headers_json;type:text"`
 	// LogHeaders names downstream request headers whose values are recorded in
 	// usage and error logs. A nil slice means "not configured" (legacy
 	// clients omit the field); an empty non-nil slice clears the setting.
-	LogHeaders                      []string        `json:"log_headers,omitempty" gorm:"-"`
-	SessionRoutingModelPrefixesJSON string          `json:"-" gorm:"column:session_routing_model_prefixes_json;type:text"`
-	SessionRoutingModelPrefixes     map[string]bool `json:"session_routing_model_prefixes" gorm:"-"`
+	LogHeaders                      []string                     `json:"log_headers,omitempty" gorm:"-"`
+	SessionRoutingModelPrefixesJSON string                       `json:"-" gorm:"column:session_routing_model_prefixes_json;type:text"`
+	SessionRoutingModelPrefixes     map[string]bool              `json:"session_routing_model_prefixes" gorm:"-"`
+	ErrorStatusOverrideJSON         string                       `json:"-" gorm:"column:error_status_override_json;type:text"`
+	ErrorStatusOverride             *CustomerErrorStatusOverride `json:"error_status_override" gorm:"-"`
+}
+
+// CustomerErrorStatusOverride masks the HTTP status code a customer sees for
+// relay errors. It only rewrites the client-facing response: the real status
+// still drives retries, channel auto-ban, logs and metrics.
+type CustomerErrorStatusOverride struct {
+	Enabled bool `json:"enabled"`
+	// StatusCode is the status returned to the client; 0 defaults to 400.
+	StatusCode int `json:"status_code"`
+	// Preserve lists status codes that must be returned unchanged.
+	Preserve []int `json:"preserve,omitempty"`
+	// ModelPrefixes scopes the override to matching models. Empty means all.
+	ModelPrefixes []string `json:"model_prefixes,omitempty"`
+}
+
+// TargetStatusCode returns the configured target, defaulting to 400. Only
+// 4xx/5xx targets are accepted so the override can never mask an error as a
+// success.
+func (o *CustomerErrorStatusOverride) TargetStatusCode() int {
+	if o == nil || o.StatusCode < http.StatusBadRequest || o.StatusCode > 599 {
+		return http.StatusBadRequest
+	}
+	return o.StatusCode
+}
+
+// MatchesModel reports whether the prefix list covers the model. Empty matches
+// everything; prefixes are literal and case-insensitive, and the alias
+// normalized model name is also considered.
+func (o *CustomerErrorStatusOverride) MatchesModel(model string) bool {
+	if o == nil {
+		return false
+	}
+	if len(o.ModelPrefixes) == 0 {
+		return true
+	}
+	candidates := []string{model}
+	if normalized := ratio_setting.RoutingMatchModelName(model); normalized != "" && normalized != model {
+		candidates = append(candidates, normalized)
+	}
+	for _, prefix := range o.ModelPrefixes {
+		prefix = strings.TrimSpace(prefix)
+		if prefix == "" {
+			continue
+		}
+		for _, candidate := range candidates {
+			if strings.HasPrefix(strings.ToLower(candidate), strings.ToLower(prefix)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// AppliesTo reports whether the given status should be rewritten for the
+// model. Only 4xx/5xx are eligible and preserved codes always win.
+func (o *CustomerErrorStatusOverride) AppliesTo(status int, model string) bool {
+	if o == nil || !o.Enabled {
+		return false
+	}
+	if status < http.StatusBadRequest || status > 599 || slices.Contains(o.Preserve, status) {
+		return false
+	}
+	return o.MatchesModel(model)
+}
+
+// clone returns a normalized private copy; invalid codes and prefixes are
+// dropped.
+func (o *CustomerErrorStatusOverride) clone() *CustomerErrorStatusOverride {
+	if o == nil {
+		return nil
+	}
+	result := *o
+	result.Preserve = normalizePreservedStatusCodes(o.Preserve)
+	result.ModelPrefixes = normalizedModelPrefixes(o.ModelPrefixes)
+	return &result
+}
+
+// normalizePreservedStatusCodes dedupes and sorts valid 4xx/5xx codes.
+func normalizePreservedStatusCodes(codes []int) []int {
+	if len(codes) == 0 {
+		return nil
+	}
+	result := make([]int, 0, len(codes))
+	for _, code := range codes {
+		if code >= http.StatusBadRequest && code <= 599 && !slices.Contains(result, code) {
+			result = append(result, code)
+		}
+	}
+	slices.Sort(result)
+	if len(result) == 0 {
+		return nil
+	}
+	return result
 }
 
 // CustomerClaudeCacheOptimization overrides all six global rules when non-nil.
@@ -117,16 +222,9 @@ func normalizeDiscount(d float64) float64 {
 // hydrate decodes the independent configuration columns. Invalid discount
 // entries are dropped; corrupt cache optimization overrides disable all rules.
 func (c *Customer) hydrate() {
-	c.ClaudeCacheOptimization = nil
-	if strings.TrimSpace(c.ClaudeCacheOptimizationJSON) != "" {
-		var config *CustomerClaudeCacheOptimization
-		if err := common.UnmarshalJsonStr(c.ClaudeCacheOptimizationJSON, &config); err != nil {
-			common.SysError("failed to parse customer Claude cache optimization: " + err.Error())
-			// Corrupt explicit configuration must not fall back to global enablement.
-			config = &CustomerClaudeCacheOptimization{}
-		}
-		c.ClaudeCacheOptimization = config.clone()
-	}
+	c.ErrorStatusOverride = decodeCustomerErrorStatusOverride(c.ErrorStatusOverrideJSON)
+	c.ClaudeCacheOptimization = decodeClaudeCacheOptimization(c.ClaudeCacheOptimizationJSON)
+	c.ClaudeCacheOptimizationChangedAt = decodeClaudeCacheOptimizationChangedAt(c.ClaudeCacheOptimizationChangedAtJSON)
 	c.SessionIdentity = nil
 	if strings.TrimSpace(c.SessionIdentityJSON) != "" {
 		var config *common.SessionIdentityConfig
@@ -180,6 +278,15 @@ func (c *Customer) hydrate() {
 // serialize normalizes the API-facing map and writes it back to the stored
 // string column, keeping only valid positive entries.
 func (c *Customer) serialize() error {
+	c.ErrorStatusOverrideJSON = ""
+	if c.ErrorStatusOverride != nil {
+		c.ErrorStatusOverride = c.ErrorStatusOverride.clone()
+		b, err := common.Marshal(c.ErrorStatusOverride)
+		if err != nil {
+			return err
+		}
+		c.ErrorStatusOverrideJSON = string(b)
+	}
 	c.ClaudeCacheOptimizationJSON = ""
 	if c.ClaudeCacheOptimization != nil {
 		c.ClaudeCacheOptimization = c.ClaudeCacheOptimization.clone()
@@ -295,6 +402,139 @@ func GetCustomerById(id int) (*Customer, error) {
 	return &customer, nil
 }
 
+// decodeClaudeCacheOptimization parses the persisted override. Corrupt
+// explicit configuration disables all rules rather than falling back to global
+// enablement.
+func decodeClaudeCacheOptimization(raw string) *CustomerClaudeCacheOptimization {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var config *CustomerClaudeCacheOptimization
+	if err := common.UnmarshalJsonStr(raw, &config); err != nil {
+		common.SysError("failed to parse customer Claude cache optimization: " + err.Error())
+		return &CustomerClaudeCacheOptimization{}
+	}
+	return config.clone()
+}
+
+// decodeCustomerErrorStatusOverride parses the persisted override. Corrupt
+// configuration disables the override rather than silently rewriting statuses.
+func decodeCustomerErrorStatusOverride(raw string) *CustomerErrorStatusOverride {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var config *CustomerErrorStatusOverride
+	if err := common.UnmarshalJsonStr(raw, &config); err != nil {
+		common.SysError("failed to parse customer error status override: " + err.Error())
+		return nil
+	}
+	return config.clone()
+}
+
+func decodeClaudeCacheOptimizationChangedAt(raw string) map[string]int64 {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var changedAt map[string]int64
+	if err := common.UnmarshalJsonStr(raw, &changedAt); err != nil {
+		common.SysError("failed to parse customer Claude cache optimization change times: " + err.Error())
+		return nil
+	}
+	return changedAt
+}
+
+// claudeCacheOptimizationRuleEntry associates a config rule with its stable
+// adjustment token.
+type claudeCacheOptimizationRuleEntry struct {
+	token string
+	rule  *CustomerClaudeCacheOptimizationRule
+}
+
+// claudeCacheOptimizationRuleEntries lists all six rules in a stable order.
+func claudeCacheOptimizationRuleEntries(config *CustomerClaudeCacheOptimization) []claudeCacheOptimizationRuleEntry {
+	if config == nil {
+		return nil
+	}
+	return []claudeCacheOptimizationRuleEntry{
+		{common.AdjustmentTokenForceExtendedTTL, &config.ForceExtendedTTL},
+		{common.AdjustmentTokenFixVolatileBreakpoint, &config.FixVolatileBreakpoint},
+		{common.AdjustmentTokenRetainPreviousBreakpoint, &config.RetainPreviousBreakpoint},
+		{common.AdjustmentTokenStableBaseBreakpoint, &config.StableBaseBreakpoint},
+		{common.AdjustmentTokenFallbackCacheBreakpoint, &config.FallbackCacheBreakpoint},
+		{common.AdjustmentTokenNormalizeContentShape, &config.NormalizeContentShape},
+	}
+}
+
+// sameClaudeCacheOptimizationRule reports whether two rules have the same
+// effective configuration. Prefix matching is case-insensitive and order is
+// irrelevant, so compare a normalized set.
+func sameClaudeCacheOptimizationRule(a, b CustomerClaudeCacheOptimizationRule) bool {
+	if a.Enabled != b.Enabled {
+		return false
+	}
+	return slices.Equal(normalizedModelPrefixes(a.ModelPrefixes), normalizedModelPrefixes(b.ModelPrefixes))
+}
+
+func normalizedModelPrefixes(prefixes []string) []string {
+	normalized := make([]string, 0, len(prefixes))
+	seen := make(map[string]bool, len(prefixes))
+	for _, prefix := range prefixes {
+		prefix = strings.ToLower(strings.TrimSpace(prefix))
+		if prefix != "" && !seen[prefix] {
+			normalized = append(normalized, prefix)
+			seen[prefix] = true
+		}
+	}
+	slices.Sort(normalized)
+	return normalized
+}
+
+// refreshClaudeCacheOptimizationChangedAt updates the per-rule change
+// timestamps against the previously persisted configuration. A rule gets a
+// fresh timestamp when it switches on or changes while enabled, and loses it
+// when switched off. A nil new config (legacy update payload omitting the
+// field) preserves the persisted timestamps untouched.
+func (c *Customer) refreshClaudeCacheOptimizationChangedAt(previous *CustomerClaudeCacheOptimization, previousChangedAt map[string]int64) {
+	changedAt := make(map[string]int64, len(previousChangedAt))
+	maps.Copy(changedAt, previousChangedAt)
+	if c.ClaudeCacheOptimization == nil {
+		c.ClaudeCacheOptimizationChangedAt = changedAt
+		return
+	}
+	for _, entry := range claudeCacheOptimizationRuleEntries(c.ClaudeCacheOptimization) {
+		if !entry.rule.Enabled {
+			delete(changedAt, entry.token)
+			continue
+		}
+		var previousRule *CustomerClaudeCacheOptimizationRule
+		for _, previousEntry := range claudeCacheOptimizationRuleEntries(previous) {
+			if previousEntry.token == entry.token {
+				previousRule = previousEntry.rule
+				break
+			}
+		}
+		if previousRule == nil || !previousRule.Enabled || !sameClaudeCacheOptimizationRule(*previousRule, *entry.rule) {
+			changedAt[entry.token] = c.UpdatedTime
+		}
+	}
+	c.ClaudeCacheOptimizationChangedAt = changedAt
+}
+
+// serializeChangedAt writes the per-rule change timestamps to their column.
+// A nil or empty map is stored as an empty string.
+func (c *Customer) serializeChangedAt() error {
+	if len(c.ClaudeCacheOptimizationChangedAt) == 0 {
+		c.ClaudeCacheOptimizationChangedAtJSON = ""
+		return nil
+	}
+	b, err := common.Marshal(c.ClaudeCacheOptimizationChangedAt)
+	if err != nil {
+		return err
+	}
+	c.ClaudeCacheOptimizationChangedAtJSON = string(b)
+	return nil
+}
+
 // normalize trims the customer id and coerces the default discount into range;
 // it is shared by Insert and Update so validation stays identical.
 func (c *Customer) normalize() error {
@@ -314,6 +554,10 @@ func (c *Customer) Insert() error {
 	now := common.GetTimestamp()
 	c.CreatedTime = now
 	c.UpdatedTime = now
+	c.refreshClaudeCacheOptimizationChangedAt(nil, nil)
+	if err := c.serializeChangedAt(); err != nil {
+		return err
+	}
 	if err := DB.Create(c).Error; err != nil {
 		return err
 	}
@@ -326,9 +570,28 @@ func (c *Customer) Update() error {
 		return err
 	}
 	c.UpdatedTime = common.GetTimestamp()
+	// Load the previously persisted cache-optimization config so per-rule
+	// change timestamps can be refreshed before this update overwrites it.
+	var persisted struct {
+		ClaudeCacheOptimizationJSON          string
+		ClaudeCacheOptimizationChangedAtJSON string
+	}
+	if err := DB.Model(&Customer{}).
+		Select("claude_cache_optimization_json", "claude_cache_optimization_changed_at_json").
+		Where("id = ?", c.Id).
+		Scan(&persisted).Error; err != nil {
+		return err
+	}
+	c.refreshClaudeCacheOptimizationChangedAt(
+		decodeClaudeCacheOptimization(persisted.ClaudeCacheOptimizationJSON),
+		decodeClaudeCacheOptimizationChangedAt(persisted.ClaudeCacheOptimizationChangedAtJSON),
+	)
+	if err := c.serializeChangedAt(); err != nil {
+		return err
+	}
 	// Select the columns explicitly so clearing Name/Remark/discounts persists
 	// (GORM's Updates skips zero values otherwise).
-	columns := []string{"customer_id", "name", "remark", "default_discount", "prefix_discounts", "updated_time"}
+	columns := []string{"customer_id", "name", "remark", "default_discount", "prefix_discounts", "updated_time", "claude_cache_optimization_changed_at_json"}
 	// A nil opt-out is preserved so legacy clients that omit the field cannot
 	// silently re-enable rectification for a customer that opted out.
 	if c.RejectRectification != nil {
@@ -347,6 +610,11 @@ func (c *Customer) Update() error {
 	}
 	if c.SessionRoutingModelPrefixes != nil {
 		columns = append(columns, "session_routing_model_prefixes_json")
+	}
+	// Legacy clients omit this field. Only an explicit object replaces the
+	// persisted override; an empty object explicitly disables it.
+	if c.ErrorStatusOverride != nil {
+		columns = append(columns, "error_status_override_json")
 	}
 	err := DB.Model(c).Where("id = ?", c.Id).
 		Select(columns).

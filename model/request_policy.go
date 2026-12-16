@@ -23,6 +23,7 @@ import (
 // the runtime globals updated by the same write never disagree with it.
 type RequestPolicySnapshot struct {
 	Affinity        operation_setting.ChannelAffinitySetting
+	AdjustmentGuard operation_setting.AdjustmentGuardSetting
 	RetryTimes      int
 	RetryCodes      []operation_setting.StatusCodeRange
 	DisableCodes    []operation_setting.StatusCodeRange
@@ -42,6 +43,7 @@ func requestPolicyDefaultOptions() map[string]string {
 	for prefix, value := range map[string]any{
 		"channel_affinity_setting.": operation_setting.GetChannelAffinitySetting(),
 		"monitor_setting.":          operation_setting.GetMonitorSetting(),
+		"adjustment_guard_setting.": operation_setting.GetAdjustmentGuardSetting(),
 	} {
 		fields, err := config.ConfigToMap(value)
 		if err != nil {
@@ -66,6 +68,9 @@ func requestPolicyDefaultOptions() map[string]string {
 
 func IsRequestPolicyOption(key string) bool {
 	if strings.HasPrefix(key, "channel_affinity_setting.") {
+		return true
+	}
+	if strings.HasPrefix(key, "adjustment_guard_setting.") {
 		return true
 	}
 	switch key {
@@ -125,6 +130,33 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 	}
 	if err := common.Unmarshal(encoded, &snapshot.Affinity); err != nil {
 		return nil, err
+	}
+	adjustmentGuardFields := map[string]string{}
+	for key, value := range raw {
+		if field, ok := strings.CutPrefix(key, "adjustment_guard_setting."); ok {
+			switch field {
+			case "enabled", "grace_seconds":
+			default:
+				return nil, fmt.Errorf("unknown adjustment guard option: %s", key)
+			}
+			adjustmentGuardFields[field] = value
+		}
+	}
+	// Values are stored as JSON literals ("true", "86400"), so raw JSON
+	// decoding validates and applies them in one step.
+	adjustmentGuardJSON := map[string]json.RawMessage{}
+	for field, value := range adjustmentGuardFields {
+		adjustmentGuardJSON[field] = json.RawMessage(value)
+	}
+	encoded, err = common.Marshal(adjustmentGuardJSON)
+	if err != nil {
+		return nil, err
+	}
+	if err := common.Unmarshal(encoded, &snapshot.AdjustmentGuard); err != nil {
+		return nil, fmt.Errorf("invalid adjustment guard setting: %w", err)
+	}
+	if snapshot.AdjustmentGuard.GraceSeconds < 0 {
+		return nil, fmt.Errorf("negative adjustment guard grace period")
 	}
 	snapshot.RetryTimes, err = strconv.Atoi(raw["RetryTimes"])
 	if err != nil || snapshot.RetryTimes < 0 || snapshot.RetryTimes == math.MaxInt {

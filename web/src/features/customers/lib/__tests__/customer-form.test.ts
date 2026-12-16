@@ -49,10 +49,74 @@ describe('customer log headers form field', () => {
       session_identity: null,
       log_headers: ['x-session-id', 'agent-session-id'],
       session_routing_model_prefixes: {},
+      error_status_override: {
+        enabled: true,
+        status_code: 418,
+        preserve: [401, 429],
+        model_prefixes: ['claude-', 'gpt-'],
+      },
     } satisfies Customer
 
     expect(transformCustomerToFormDefaults(customer).log_headers).toBe(
       'x-session-id\nagent-session-id'
     )
+  })
+
+  it('hydrates the error status override from stored arrays and submits normalized values', () => {
+    const customer = {
+      id: 1,
+      customer_id: 'customer-a',
+      name: 'Customer A',
+      remark: '',
+      prefix_discounts: {},
+      created_time: 0,
+      updated_time: 0,
+      reject_rectification: false,
+      claude_cache_optimization: null,
+      session_identity: null,
+      log_headers: [],
+      session_routing_model_prefixes: {},
+      error_status_override: {
+        enabled: true,
+        status_code: 418,
+        preserve: [401, 429],
+        model_prefixes: ['claude-', 'gpt-'],
+      },
+    } satisfies Customer
+
+    const formValues = transformCustomerToFormDefaults(customer)
+    expect(formValues.error_status_override).toEqual({
+      enabled: true,
+      status_code: 418,
+      preserve: '401, 429',
+      model_prefixes: 'claude-\ngpt-',
+    })
+
+    const payload = transformFormDataToPayload(formValues)
+    expect(payload.error_status_override).toEqual({
+      enabled: true,
+      status_code: 418,
+      preserve: [401, 429],
+      model_prefixes: ['claude-', 'gpt-'],
+    })
+  })
+
+  it('drops invalid preserve codes and out-of-range target statuses', () => {
+    const payload = transformFormDataToPayload({
+      ...CUSTOMER_FORM_DEFAULT_VALUES,
+      error_status_override: {
+        enabled: true,
+        status_code: 200,
+        preserve: '401, 200, 600, nope',
+        model_prefixes: '',
+      },
+    })
+
+    expect(payload.error_status_override).toEqual({
+      enabled: true,
+      status_code: 400,
+      preserve: [401],
+      model_prefixes: [],
+    })
   })
 })

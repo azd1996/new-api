@@ -91,6 +91,18 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		other.SetPublic("error_type", err.GetErrorType())
 		other.SetPublic("error_code", err.GetErrorCode())
 		other.SetPublic("status_code", err.StatusCode)
+		// Record that this attempt's error matches the customer's status
+		// override, so a real 5xx in the log alongside a customer-reported 4xx
+		// stays explainable. The real status above is never rewritten; the
+		// marker describes the error, which is only returned to the customer
+		// if this attempt is the final one.
+		if relayInfo != nil {
+			if customerID, _ := common.CustomerFromContext(c); customerID != "" {
+				if override := model.GetCustomerErrorStatusOverride(customerID); override.AppliesTo(err.StatusCode, relayInfo.OriginModelName) {
+					other.SetAdmin("error_status_override_target", override.TargetStatusCode())
+				}
+			}
+		}
 		classification := ClassifyError(err.Error())
 		other.SetAdmin("error_signature", classification.Signature)
 		other.SetAdmin("error_signature_hash", classification.SignatureHash)

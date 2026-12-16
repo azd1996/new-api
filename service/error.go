@@ -158,6 +158,12 @@ func ResetStatusCode(newApiErr *types.NewAPIError, statusCodeMappingStr string) 
 		if !ok {
 			return
 		}
+		// Preserve the real upstream status for callers (e.g. the adjustment
+		// guard) that must react to the original 4xx/5xx rather than the
+		// compatibility mapping the client sees.
+		if newApiErr.OriginalStatusCode == 0 {
+			newApiErr.OriginalStatusCode = newApiErr.StatusCode
+		}
 		newApiErr.StatusCode = intCode
 	}
 }

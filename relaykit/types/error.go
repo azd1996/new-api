@@ -97,6 +97,9 @@ type NewAPIError struct {
 	errorCode      ErrorCode
 	StatusCode     int
 	Metadata       json.RawMessage
+	// OriginalStatusCode preserves the upstream status before a channel-level
+	// status code mapping rewrote StatusCode. Zero when no mapping was applied.
+	OriginalStatusCode int `json:"-"`
 	// ResponseHeaders are applied only when this error is returned to the client.
 	ResponseHeaders map[string]string `json:"-"`
 }

@@ -203,6 +203,26 @@ type RelayInfo struct {
 	// the current attempt (not merely configured). Reset at the start of every
 	// attempt and written to consume and error logs; admin-only.
 	AdjustFlags AdjustmentFlag
+	// RecentAdjustments marks the customer cache-optimization rules that are
+	// enabled for this attempt and whose customer config changed within the
+	// adjustment-guard grace window. Recomputed per attempt.
+	RecentAdjustments AdjustmentFlag
+	// SuppressAdjustments marks customer cache-optimization rules that must not
+	// run on the current attempt. Set by the adjustment guard so its one-shot
+	// retry replays the client's original request without the newly changed
+	// rules.
+	SuppressAdjustments AdjustmentFlag
+	// AdjustmentGuardDone records that the adjustment guard already fired for
+	// this request (it is one-shot).
+	AdjustmentGuardDone bool
+	// AdjustmentGuardActive marks the attempt that runs with suppressed rules.
+	AdjustmentGuardActive bool
+	// AdjustmentGuardTriggered records the newly changed rules that were in
+	// effect on the failed attempt, for logging and metrics.
+	AdjustmentGuardTriggered AdjustmentFlag
+	// AdjustmentGuardOutcome records the retry outcome for logging ("retry_success"
+	// or "retry_failed").
+	AdjustmentGuardOutcome string
 
 	// PendingRetryRewrite holds param-override operations to apply once to the
 	// outgoing request body on an error-triggered fallback retry (retry-override).

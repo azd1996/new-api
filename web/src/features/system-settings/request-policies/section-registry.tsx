@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { createSectionRegistry } from '../utils/section-registry'
+import { AdjustmentGuardSection } from './adjustment-guard-section'
 import { ChannelHealthSection } from './channel-health-section'
 import type { RequestPolicySettings } from './defaults'
 import { RequestChecksSection } from './request-checks-section'
@@ -46,6 +47,13 @@ const POLICY_SECTIONS = [
     titleKey: 'Channel health',
     build: (settings: RequestPolicySettings) => (
       <ChannelHealthSection defaultValues={settings} />
+    ),
+  },
+  {
+    id: 'adjustment-guard',
+    titleKey: 'Adjustment guard',
+    build: (settings: RequestPolicySettings) => (
+      <AdjustmentGuardSection defaultValues={settings} />
     ),
   },
 ] as const

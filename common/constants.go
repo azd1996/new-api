@@ -57,6 +57,18 @@ const (
 	DefaultUserSessionHourlyAlertThreshold  = 5000
 )
 
+// Claude cache-optimization adjustment tokens. Customer config change
+// tracking, relay adjustment flags and the adjustment guard all identify the
+// six customer-level rules by these stable tokens.
+const (
+	AdjustmentTokenNormalizeContentShape    = "normalize_content_shape"
+	AdjustmentTokenFallbackCacheBreakpoint  = "fallback_cache_breakpoint"
+	AdjustmentTokenFixVolatileBreakpoint    = "fix_volatile_breakpoint"
+	AdjustmentTokenStableBaseBreakpoint     = "stable_base_breakpoint"
+	AdjustmentTokenRetainPreviousBreakpoint = "retain_previous_breakpoint"
+	AdjustmentTokenForceExtendedTTL         = "force_extended_ttl"
+)
+
 var (
 	UserSessionActiveLimit           = DefaultUserSessionActiveLimit
 	UserSessionIssuanceLimit         = DefaultUserSessionIssuanceLimit

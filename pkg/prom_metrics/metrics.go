@@ -51,6 +51,13 @@ var (
 	usageCheckTampered   *prometheus.CounterVec
 	usageCheckUnreported *prometheus.CounterVec
 
+	// Adjustment-guard counters. guard400 counts upstream 400 responses that
+	// occurred while a recently changed customer adjustment was in effect
+	// (whether or not it caused the 400); guardRetry counts the outcomes of the
+	// one-shot retry that replays the request without those rules.
+	adjustmentGuard400   *prometheus.CounterVec
+	adjustmentGuardRetry *prometheus.CounterVec
+
 	// errorHighCardLabels gates the high-cardinality error labels (model and
 	// customer). When false their values are blanked so a large model/customer
 	// space cannot explode the error metric's series count.
@@ -177,11 +184,20 @@ func Init() {
 			Name: "newapi_usage_unreported_total",
 			Help: "Settled Claude stream requests whose message_delta left out or zeroed input usage that message_start reported, by client-requested model, group and channel.",
 		}, []string{"model", "group", "channel"})
+		adjustmentGuard400 = prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "newapi_adjustment_guard_400_total",
+			Help: "Upstream 400 responses while a recently changed customer adjustment was in effect, by customer, channel and adjustment. The adjustment may or may not be the cause.",
+		}, []string{"customer", "channel", "adjustment"})
+		adjustmentGuardRetry = prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "newapi_adjustment_guard_retry_total",
+			Help: "Outcomes of adjustment-guard retries that replayed a request without its recently changed rules. outcome is retry_success, retry_failed or skipped_response_started.",
+		}, []string{"customer", "channel", "adjustment", "outcome"})
 		registry.MustRegister(httpRequests, httpDuration, relayRequests,
 			promptTokens, completionTokens, relayDuration, relayTtft, relayTtftUpstreamDelta, relayDurationUpstreamDelta,
 			proxyTtft, proxyTokenSpeed, proxyConnect, quotaUsed, quotaPerUnit, errorsTotal,
 			channelStatQuota, customerStatQuota, profitQuota, driftRequests, driftMismatch,
-			usageCheckRequests, usageCheckTampered, usageCheckUnreported)
+			usageCheckRequests, usageCheckTampered, usageCheckUnreported,
+			adjustmentGuard400, adjustmentGuardRetry)
 	})
 }
 
@@ -216,6 +232,26 @@ func RecordError(shortName, attribution, model, channel, status, protocol, strea
 // Enabled reports whether metrics collection is active.
 func Enabled() bool {
 	return registry != nil
+}
+
+// RecordAdjustmentGuard400 counts one upstream 400 observed while a recently
+// changed customer adjustment was in effect. adjustment is the adjustment
+// token. No-op when metrics are disabled.
+func RecordAdjustmentGuard400(customer, channel, adjustment string) {
+	if registry == nil {
+		return
+	}
+	adjustmentGuard400.WithLabelValues(customer, channel, adjustment).Inc()
+}
+
+// RecordAdjustmentGuardRetry counts the outcome of one adjustment-guard retry.
+// outcome is retry_success, retry_failed or skipped_response_started. No-op
+// when metrics are disabled.
+func RecordAdjustmentGuardRetry(customer, channel, adjustment, outcome string) {
+	if registry == nil {
+		return
+	}
+	adjustmentGuardRetry.WithLabelValues(customer, channel, adjustment, outcome).Inc()
 }
 
 // Handler returns an HTTP handler that serves the metrics registry.

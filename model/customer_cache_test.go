@@ -102,6 +102,8 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					require.NoError(t, err)
 					found := false
 					sessionIdentityColumnFound := false
+					changedAtColumnFound := false
+					errorStatusColumnFound := false
 					for _, column := range columns {
 						switch column.Name() {
 						case "claude_cache_optimization_json", "session_identity_json":
@@ -110,10 +112,18 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 							if column.Name() == "session_identity_json" {
 								sessionIdentityColumnFound = true
 							}
+						case "error_status_override_json":
+							errorStatusColumnFound = true
+							assert.Equal(t, "text", strings.ToLower(column.DatabaseTypeName()))
+						case "claude_cache_optimization_changed_at_json":
+							changedAtColumnFound = true
+							assert.Equal(t, "text", strings.ToLower(column.DatabaseTypeName()))
 						}
 					}
 					require.True(t, found, "policy must be stored in a real TEXT column")
 					require.True(t, sessionIdentityColumnFound, "session identity must be stored in a real TEXT column")
+					require.True(t, changedAtColumnFound, "change timestamps must be stored in a real TEXT column")
+					require.True(t, errorStatusColumnFound, "error status override must be stored in a real TEXT column")
 					configured := &Customer{
 						CustomerId: "configured-customer", Name: "Configured",
 						RejectRectification: common.GetPointer(true),
@@ -151,7 +161,10 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					old, err := GetCustomerById(legacy.Id)
 					require.NoError(t, err)
 					assert.Nil(t, old.ClaudeCacheOptimization)
+					assert.Nil(t, old.ClaudeCacheOptimizationChangedAt)
 					assert.Nil(t, old.SessionIdentity)
+					assert.Nil(t, old.ErrorStatusOverride)
+					assert.Nil(t, GetCustomerClaudeCacheOptimizationChangedAt(legacy.CustomerId), "legacy rows have no change timestamps")
 					if old.RejectRectification != nil {
 						assert.False(t, *old.RejectRectification, "legacy rows must default to accepting rectification")
 					}
@@ -162,6 +175,11 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					stored, err := GetCustomerById(configured.Id)
 					require.NoError(t, err)
 					assert.Equal(t, configured.ClaudeCacheOptimization, stored.ClaudeCacheOptimization)
+					changedAt := GetCustomerClaudeCacheOptimizationChangedAt(configured.CustomerId)
+					assert.Len(t, changedAt, 2)
+					assert.Contains(t, changedAt, common.AdjustmentTokenForceExtendedTTL)
+					assert.Contains(t, changedAt, common.AdjustmentTokenFallbackCacheBreakpoint)
+					assert.NotContains(t, changedAt, common.AdjustmentTokenFixVolatileBreakpoint, "disabled rules have no timestamp")
 					assert.Equal(t, configured.SessionIdentity, stored.SessionIdentity)
 					require.NotNil(t, stored.RejectRectification)
 					assert.True(t, *stored.RejectRectification)
@@ -216,6 +234,12 @@ func TestCustomerClaudeCacheOptimizationPersistence(t *testing.T) {
 	update.Id = customer.Id
 	update.CustomerId = customer.CustomerId
 	require.NoError(t, update.Update())
+	// The first explicit config change timestamps every enabled rule.
+	changedAt := GetCustomerClaudeCacheOptimizationChangedAt(customer.CustomerId)
+	assert.Len(t, changedAt, 4)
+	assert.Contains(t, changedAt, common.AdjustmentTokenForceExtendedTTL)
+	assert.Contains(t, changedAt, common.AdjustmentTokenFallbackCacheBreakpoint)
+	assert.NotContains(t, changedAt, common.AdjustmentTokenNormalizeContentShape, "disabled rules have no timestamp")
 	stored, err := GetCustomerById(customer.Id)
 	require.NoError(t, err)
 	require.NotNil(t, stored.ClaudeCacheOptimization)
@@ -265,6 +289,8 @@ func TestCustomerClaudeCacheOptimizationPersistence(t *testing.T) {
 	assert.Equal(t, "legacy update", preserved.Name)
 	assert.Equal(t, stored.ClaudeCacheOptimization, preserved.ClaudeCacheOptimization)
 	assert.Equal(t, stored.ClaudeCacheOptimization, GetCustomerClaudeCacheOptimization(customer.CustomerId))
+	assert.Len(t, GetCustomerClaudeCacheOptimizationChangedAt(customer.CustomerId), 4,
+		"a legacy update omitting the config preserves change timestamps")
 
 	legacy.ClaudeCacheOptimization = &CustomerClaudeCacheOptimization{}
 	require.NoError(t, legacy.Update())
@@ -272,6 +298,8 @@ func TestCustomerClaudeCacheOptimizationPersistence(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, disabledCustomer.ClaudeCacheOptimization)
 	assert.Equal(t, legacy.ClaudeCacheOptimization, disabledCustomer.ClaudeCacheOptimization)
+	assert.Empty(t, GetCustomerClaudeCacheOptimizationChangedAt(customer.CustomerId),
+		"disabling every rule clears change timestamps")
 	assert.False(t, GetCustomerClaudeCacheOptimization(customer.CustomerId).ForceExtendedTTL.Matches("claude-sonnet"))
 	assert.False(t, GetCustomerClaudeCacheOptimization(customer.CustomerId).FallbackCacheBreakpoint.Matches("claude-opus"))
 
@@ -424,6 +452,80 @@ func TestCustomerDiscountResolution(t *testing.T) {
 			assert.Equal(t, tc.want.Discount, CustomerModelDiscount(tc.customerID, tc.modelName))
 		})
 	}
+}
+
+func TestCustomerErrorStatusOverride(t *testing.T) {
+	require.NoError(t, DB.AutoMigrate(&Customer{}))
+	customer := &Customer{CustomerId: "error-status-override-test"}
+	require.NoError(t, customer.Insert())
+	t.Cleanup(func() { require.NoError(t, DeleteCustomerById(customer.Id)) })
+
+	// No configuration means no override and no rewriting.
+	assert.Nil(t, GetCustomerErrorStatusOverride(customer.CustomerId))
+	assert.Nil(t, GetCustomerErrorStatusOverride("missing-error-status-customer"))
+	assert.Nil(t, GetCustomerErrorStatusOverride(""))
+	assert.False(t, GetCustomerErrorStatusOverride(customer.CustomerId).AppliesTo(500, "claude-opus"))
+
+	// Explicit configuration persists, is served by the cache, and is
+	// normalized (preserve entries outside 4xx/5xx and empty prefixes drop).
+	update := &Customer{
+		Id:         customer.Id,
+		CustomerId: customer.CustomerId,
+		ErrorStatusOverride: &CustomerErrorStatusOverride{
+			Enabled:       true,
+			StatusCode:    429,
+			Preserve:      []int{401, 200, 401, 600},
+			ModelPrefixes: []string{" Claude- ", "claude-opus", "", "CLAUDE-"},
+		},
+	}
+	require.NoError(t, update.Update())
+	stored, err := GetCustomerById(customer.Id)
+	require.NoError(t, err)
+	require.NotNil(t, stored.ErrorStatusOverride)
+	assert.Equal(t, 429, stored.ErrorStatusOverride.TargetStatusCode())
+	assert.Equal(t, []int{401}, stored.ErrorStatusOverride.Preserve)
+	assert.Equal(t, []string{"claude-", "claude-opus"}, stored.ErrorStatusOverride.ModelPrefixes)
+	cached := GetCustomerErrorStatusOverride(customer.CustomerId)
+	require.NotNil(t, cached)
+	assert.Equal(t, stored.ErrorStatusOverride, cached)
+	assert.True(t, cached.AppliesTo(500, "claude-opus-4"))
+	assert.True(t, cached.AppliesTo(500, "claude-sonnet-4"))
+	assert.False(t, cached.AppliesTo(500, "gpt-4o"))
+	assert.False(t, cached.AppliesTo(401, "claude-opus-4"))
+	assert.False(t, cached.AppliesTo(200, "claude-opus-4"))
+	gizmo := &CustomerErrorStatusOverride{Enabled: true, ModelPrefixes: []string{"gpt-4-gizmo-"}}
+	assert.True(t, gizmo.MatchesModel("gpt-4-gizmo-123"), "alias-normalized model names must match")
+	assert.False(t, gizmo.MatchesModel("gpt-4o"))
+
+	// Cached configuration is a private copy.
+	cached.ModelPrefixes[0] = "changed"
+	cached.Preserve[0] = 418
+	assert.Equal(t, stored.ErrorStatusOverride, GetCustomerErrorStatusOverride(customer.CustomerId))
+
+	// Default target and rejection of success targets.
+	assert.Equal(t, 400, (&CustomerErrorStatusOverride{Enabled: true}).TargetStatusCode())
+	assert.Equal(t, 400, (&CustomerErrorStatusOverride{Enabled: true, StatusCode: 200}).TargetStatusCode())
+	assert.Equal(t, 418, (&CustomerErrorStatusOverride{Enabled: true, StatusCode: 418}).TargetStatusCode())
+	assert.Equal(t, 400, (*CustomerErrorStatusOverride)(nil).TargetStatusCode())
+
+	// A legacy update omitting the field preserves the explicit override.
+	legacy := &Customer{Id: customer.Id, CustomerId: customer.CustomerId, Name: "legacy update"}
+	require.NoError(t, legacy.Update())
+	assert.Equal(t, stored.ErrorStatusOverride, GetCustomerErrorStatusOverride(customer.CustomerId))
+
+	// An explicit empty object disables the override.
+	legacy.ErrorStatusOverride = &CustomerErrorStatusOverride{}
+	require.NoError(t, legacy.Update())
+	disabled := GetCustomerErrorStatusOverride(customer.CustomerId)
+	require.NotNil(t, disabled)
+	assert.False(t, disabled.AppliesTo(500, "claude-opus-4"))
+
+	// Corrupt persisted configuration disables the override rather than
+	// rewriting statuses unpredictably.
+	require.NoError(t, DB.Model(&Customer{}).Where("id = ?", customer.Id).
+		Update("error_status_override_json", "{").Error)
+	require.NoError(t, refreshCustomerCache())
+	assert.Nil(t, GetCustomerErrorStatusOverride(customer.CustomerId))
 }
 
 func TestCustomerSessionRoutingModelPrefixResolution(t *testing.T) {

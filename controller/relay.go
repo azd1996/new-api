@@ -265,10 +265,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 
 		if newAPIError == nil {
+			recordAdjustmentGuardOutcome(c, relayInfo, channel, true)
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
 			relayInfo.LastError = nil
 			return
 		}
+		recordAdjustmentGuardOutcome(c, relayInfo, channel, false)
 
 		newAPIError = service.NormalizeViolationFeeError(newAPIError)
 		relayInfo.LastError = newAPIError
@@ -290,6 +292,13 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		// code so only the caller sees the override.
 		retryTriggered, retryTerminate, retryDetail := maybeApplyRetryRuleFallback(c, relayInfo, channel, newAPIError, relayFormat, retryParam)
 
+		// Adjustment guard: if no retry-override rule acted, a 400 caused (or
+		// coinciding with) a recently changed customer adjustment triggers one
+		// same-channel retry without that adjustment. It bypasses the normal
+		// retry gate because 400 is normally not retryable.
+		guardTriggered := !retryTriggered && retryTerminate == nil &&
+			maybeApplyAdjustmentGuard(c, relayInfo, channel, newAPIError, retryParam)
+
 		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo, retryDetail)
@@ -307,7 +316,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			}
 			break
 		}
-		if retryTriggered {
+		if retryTriggered || guardTriggered {
 			continue
 		}
 		if decision.Action != "retry" {
@@ -338,11 +347,20 @@ func writeRelayError(c *gin.Context, format types.RelayFormat, apiError *types.N
 		}
 	}
 	c.Header("Content-Type", "application/json; charset=utf-8")
+	// Customer-level error status override only rewrites the client-visible
+	// status; the error object keeps the real status for stream status and any
+	// later bookkeeping.
+	statusCode := apiError.StatusCode
+	if customerID, _ := common.CustomerFromContext(c); customerID != "" {
+		if override := model.GetCustomerErrorStatusOverride(customerID); override.AppliesTo(statusCode, c.GetString("original_model")) {
+			statusCode = override.TargetStatusCode()
+		}
+	}
 	if format == types.RelayFormatClaude {
-		c.JSON(apiError.StatusCode, gin.H{"type": "error", "error": apiError.ToClaudeError(upstreamURLs...)})
+		c.JSON(statusCode, gin.H{"type": "error", "error": apiError.ToClaudeError(upstreamURLs...)})
 		return
 	}
-	c.JSON(apiError.StatusCode, gin.H{"error": apiError.ToOpenAIError(upstreamURLs...)})
+	c.JSON(statusCode, gin.H{"error": apiError.ToOpenAIError(upstreamURLs...)})
 }
 
 func writeRelayStreamError(c *gin.Context, format types.RelayFormat, apiError *types.NewAPIError) {

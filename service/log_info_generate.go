@@ -83,6 +83,18 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 			other.SetAdmin("adjust_flags", relayInfo.AdjustFlags.Tokens())
 			other.SetAdmin("adjust_flags_mask", uint64(relayInfo.AdjustFlags))
 		}
+		// Adjustment-guard details: which recently changed rules were in effect
+		// on the failed attempt and which were suppressed for the retry.
+		if relayInfo.AdjustmentGuardDone {
+			guard := map[string]any{
+				"triggered":  relayInfo.AdjustmentGuardTriggered.Tokens(),
+				"suppressed": relayInfo.SuppressAdjustments.Tokens(),
+			}
+			if relayInfo.AdjustmentGuardOutcome != "" {
+				guard["outcome"] = relayInfo.AdjustmentGuardOutcome
+			}
+			other.SetAdmin("adjustment_guard", guard)
+		}
 		if billingModel := relayInfo.GetBillingModelName(); billingModel != "" && billingModel != relayInfo.OriginModelName {
 			other.SetAdmin("billing_model", billingModel)
 		}

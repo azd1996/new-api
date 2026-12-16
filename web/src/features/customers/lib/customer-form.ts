@@ -66,6 +66,12 @@ export function getCustomerFormSchema(t: TFunction) {
     disable_first_message_fallback: z.boolean(),
     ttl_seconds: z.number().int().min(0),
   })
+  const errorStatusOverride = z.object({
+    enabled: z.boolean(),
+    status_code: z.number().int().min(400).max(599),
+    preserve: z.string(),
+    model_prefixes: z.string(),
+  })
   return z.object({
     customer_id: z
       .string()
@@ -94,6 +100,7 @@ export function getCustomerFormSchema(t: TFunction) {
       })
       .nullable(),
     session_identity: sessionIdentity.nullable(),
+    error_status_override: errorStatusOverride,
     log_headers: z.string(),
     session_routing_model_prefixes: z.record(z.string(), z.boolean()),
   })
@@ -115,6 +122,12 @@ export const CUSTOMER_FORM_DEFAULT_VALUES: CustomerFormValues = {
   reject_rectification: false,
   claude_cache_optimization: null,
   session_identity: null,
+  error_status_override: {
+    enabled: false,
+    status_code: 400,
+    preserve: '',
+    model_prefixes: '',
+  },
   log_headers: '',
   session_routing_model_prefixes: {},
 }
@@ -147,6 +160,35 @@ export function transformFormDataToPayload(
     ),
   ]
 
+  const errorStatusOverride = data.error_status_override ?? {
+    enabled: false,
+    status_code: 400,
+    preserve: '',
+    model_prefixes: '',
+  }
+  const targetStatusCode =
+    Number.isInteger(errorStatusOverride.status_code) &&
+    errorStatusOverride.status_code >= 400 &&
+    errorStatusOverride.status_code <= 599
+      ? errorStatusOverride.status_code
+      : 400
+  const preserve = [
+    ...new Set(
+      errorStatusOverride.preserve
+        .split(/[\s,]+/)
+        .map((code) => Number.parseInt(code, 10))
+        .filter((code) => Number.isInteger(code) && code >= 400 && code <= 599)
+    ),
+  ].sort((a, b) => a - b)
+  const modelPrefixes = [
+    ...new Set(
+      errorStatusOverride.model_prefixes
+        .split('\n')
+        .map((prefix) => prefix.trim())
+        .filter((prefix) => prefix !== '')
+    ),
+  ]
+
   return {
     customer_id: data.customer_id.trim(),
     name: data.name,
@@ -159,6 +201,12 @@ export function transformFormDataToPayload(
     ...(data.session_identity
       ? { session_identity: data.session_identity }
       : {}),
+    error_status_override: {
+      enabled: errorStatusOverride.enabled,
+      status_code: targetStatusCode,
+      preserve,
+      model_prefixes: modelPrefixes,
+    },
     log_headers: logHeaders,
     session_routing_model_prefixes: data.session_routing_model_prefixes,
   }
@@ -187,6 +235,14 @@ export function transformCustomerToFormDefaults(
     session_identity: customer.session_identity
       ? sessionIdentitySchema.parse(customer.session_identity)
       : null,
+    error_status_override: {
+      enabled: customer.error_status_override?.enabled ?? false,
+      status_code: customer.error_status_override?.status_code ?? 400,
+      preserve: (customer.error_status_override?.preserve ?? []).join(', '),
+      model_prefixes: (
+        customer.error_status_override?.model_prefixes ?? []
+      ).join('\n'),
+    },
     log_headers: (customer.log_headers ?? []).join('\n'),
     session_routing_model_prefixes:
       customer.session_routing_model_prefixes ?? {},

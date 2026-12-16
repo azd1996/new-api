@@ -69,6 +69,7 @@ import {
 import type { Customer } from '../types'
 import { CustomerCachePolicy } from './customer-cache-policy'
 import { CustomerCachePolicyTest } from './customer-cache-policy-test'
+import { CustomerErrorStatusOverride } from './customer-error-status-override'
 import { CustomerSessionIdentity } from './customer-session-identity'
 import { CustomerSessionRoutingPolicy } from './customer-session-routing-policy'
 import { useCustomers } from './customers-provider'
@@ -386,6 +387,7 @@ export function CustomersMutateDrawer(props: CustomersMutateDrawerProps) {
               />
               <CustomerCachePolicy />
               <CustomerSessionRoutingPolicy />
+              <CustomerErrorStatusOverride />
               <CustomerSessionIdentity
                 customerId={props.currentRow?.customer_id}
               />

@@ -192,6 +192,7 @@ describe('request policy settings', () => {
     ['health', 'Save Changes'],
     ['filtering', 'Save sensitive words'],
     ['affinity', 'Save Changes'],
+    ['adjustment-guard', 'Save Changes'],
   ])(
     'opening %s and saving unchanged values does not write options',
     async (section, saveLabel) => {
@@ -211,6 +212,13 @@ describe('request policy settings', () => {
       '4',
       'monitor_setting.channel_test_concurrency',
       4,
+    ],
+    [
+      'adjustment-guard',
+      'Grace period (seconds)',
+      '3600',
+      'adjustment_guard_setting.grace_seconds',
+      3600,
     ],
   ])(
     'saving a changed %s field writes only that original option key',
@@ -356,6 +364,7 @@ describe('request policy settings', () => {
     ['/system-settings/operations/monitoring', 'health'],
     ['/system-settings/request-policies/', 'routing'],
     ['/system-settings/request-policies/unknown', 'routing'],
+    ['/system-settings/request-policies/adjustment-guard', 'adjustment-guard'],
   ])('%s opens the corresponding policy page', async (path, section) => {
     const router = await renderPolicies(path)
     await waitFor(() =>

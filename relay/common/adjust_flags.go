@@ -1,6 +1,10 @@
 package common
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+)
 
 // AdjustmentFlag is a bitmask of the request adjustments the gateway applied
 // to one relay attempt. A flag is set only when the adjustment actually
@@ -24,12 +28,17 @@ var adjustmentFlagTokens = []struct {
 	flag  AdjustmentFlag
 	token string
 }{
-	{AdjustmentNormalizeContentShape, "normalize_content_shape"},
-	{AdjustmentFallbackCacheBreakpoint, "fallback_cache_breakpoint"},
-	{AdjustmentFixVolatileBreakpoint, "fix_volatile_breakpoint"},
-	{AdjustmentStableBaseBreakpoint, "stable_base_breakpoint"},
-	{AdjustmentRetainPreviousBreakpoint, "retain_previous_breakpoint"},
-	{AdjustmentForceExtendedTTL, "force_extended_ttl"},
+	{AdjustmentNormalizeContentShape, common.AdjustmentTokenNormalizeContentShape},
+	{AdjustmentFallbackCacheBreakpoint, common.AdjustmentTokenFallbackCacheBreakpoint},
+	{AdjustmentFixVolatileBreakpoint, common.AdjustmentTokenFixVolatileBreakpoint},
+	{AdjustmentStableBaseBreakpoint, common.AdjustmentTokenStableBaseBreakpoint},
+	{AdjustmentRetainPreviousBreakpoint, common.AdjustmentTokenRetainPreviousBreakpoint},
+	{AdjustmentForceExtendedTTL, common.AdjustmentTokenForceExtendedTTL},
+}
+
+// Has reports whether the mask includes every flag in other.
+func (f AdjustmentFlag) Has(other AdjustmentFlag) bool {
+	return f&other == other
 }
 
 // Tokens returns the tokens for every set flag in bit order, or nil when no

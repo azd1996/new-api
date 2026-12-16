@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -87,6 +88,16 @@ func GetCustomerClaudeCacheOptimization(customerID string) *CustomerClaudeCacheO
 	return nil
 }
 
+// GetCustomerClaudeCacheOptimizationChangedAt returns a private copy of the
+// per-rule change timestamps for a customer's explicit Claude cache
+// optimization config, or nil when there are none.
+func GetCustomerClaudeCacheOptimizationChangedAt(customerID string) map[string]int64 {
+	if c, ok := getCachedCustomer(customerID); ok && c.ClaudeCacheOptimizationChangedAt != nil {
+		return maps.Clone(c.ClaudeCacheOptimizationChangedAt)
+	}
+	return nil
+}
+
 // GetCustomerSessionIdentity returns a private copy of the customer's session
 // identity extraction configuration, or nil when it has none.
 func GetCustomerSessionIdentity(customerID string) *common.SessionIdentityConfig {
@@ -110,6 +121,15 @@ func GetCustomerLogHeaders(customerID string) []string {
 func CustomerRejectsRectification(customerID string) bool {
 	c, ok := getCachedCustomer(customerID)
 	return ok && c.RejectRectification != nil && *c.RejectRectification
+}
+
+// GetCustomerErrorStatusOverride returns a private copy of the customer's
+// response error status override, or nil when the customer has none.
+func GetCustomerErrorStatusOverride(customerID string) *CustomerErrorStatusOverride {
+	if c, ok := getCachedCustomer(customerID); ok {
+		return c.ErrorStatusOverride.clone()
+	}
+	return nil
 }
 
 // CustomerConfigured reports whether a customer id has an admin-managed mapping

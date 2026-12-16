@@ -199,6 +199,10 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		claudeModel = gjson.GetBytes(jsonData, "model").String()
 		cachePolicy := resolveClaudeCacheOptimization(
 			claudeCacheOptimizationForRequest(c, cacheCustomerID), claudeGroup, claudeModel)
+		// Arm the adjustment guard with the rules whose customer config changed
+		// recently, then disable the rules the guard suppressed for this retry.
+		info.RecentAdjustments = recentClaudeAdjustmentMask(cacheCustomerID, cachePolicy)
+		cachePolicy = suppressClaudeAdjustments(cachePolicy, info.SuppressAdjustments)
 		retainPreviousBreakpoint = cachePolicy.RetainPreviousBreakpoint.Enabled
 
 		// Observe a protocol-valid baseline without changing the existing

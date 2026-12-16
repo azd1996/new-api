@@ -120,3 +120,28 @@ func TestRequestPolicyDatabaseMatrix(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildRequestPolicyAdjustmentGuardDefaults(t *testing.T) {
+	snapshot, err := BuildRequestPolicy(nil)
+	require.NoError(t, err)
+	assert.True(t, snapshot.AdjustmentGuard.Enabled)
+	assert.Equal(t, 24*60*60, snapshot.AdjustmentGuard.GraceSeconds)
+
+	snapshot, err = BuildRequestPolicy(map[string]string{
+		"adjustment_guard_setting.enabled":       "false",
+		"adjustment_guard_setting.grace_seconds": "60",
+	})
+	require.NoError(t, err)
+	assert.False(t, snapshot.AdjustmentGuard.Enabled)
+	assert.Equal(t, 60, snapshot.AdjustmentGuard.GraceSeconds)
+
+	_, err = BuildRequestPolicy(map[string]string{
+		"adjustment_guard_setting.grace_seconds": "-1",
+	})
+	assert.Error(t, err, "negative grace periods must be rejected")
+
+	_, err = BuildRequestPolicy(map[string]string{
+		"adjustment_guard_setting.unknown": "1",
+	})
+	assert.Error(t, err, "unknown adjustment guard options must be rejected")
+}

@@ -50,6 +50,31 @@ export type ClaudeCacheOptimization = z.infer<
 >
 
 // ============================================================================
+// Error Status Override Schema & Types
+// ============================================================================
+
+export const errorStatusOverrideSchema = z.object({
+  enabled: z.boolean(),
+  status_code: z
+    .number()
+    .int()
+    .min(400)
+    .max(599)
+    .nullish()
+    .transform((value) => value ?? 400),
+  preserve: z
+    .array(z.number().int().min(400).max(599))
+    .nullish()
+    .transform((value) => value ?? []),
+  model_prefixes: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
+})
+
+export type ErrorStatusOverride = z.infer<typeof errorStatusOverrideSchema>
+
+// ============================================================================
 // Session Identity Schema & Types
 // ============================================================================
 
@@ -134,6 +159,7 @@ export const customerSchema = z.object({
     .transform((value) => value ?? false),
   claude_cache_optimization: claudeCacheOptimizationSchema.nullish(),
   session_identity: sessionIdentitySchema.nullish(),
+  error_status_override: errorStatusOverrideSchema.nullish(),
   log_headers: z.array(z.string()).nullish(),
   session_routing_model_prefixes: z.record(z.string(), z.boolean()).nullish(),
 })
@@ -181,6 +207,7 @@ export interface CustomerFormData {
   reject_rectification?: boolean
   claude_cache_optimization?: ClaudeCacheOptimization
   session_identity?: SessionIdentity
+  error_status_override?: ErrorStatusOverride
   log_headers?: string[]
   session_routing_model_prefixes?: Record<string, boolean>
 }
