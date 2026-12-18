@@ -76,6 +76,9 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 	if relayInfo != nil {
 		// Preserve the real retry index; request_id alone identifies all attempts.
 		other.SetAdmin("relay_attempt", relayInfo.RetryIndex)
+		if len(relayInfo.UpstreamResponseHeaders) != 0 {
+			other.SetAdmin("upstream_response_headers", relayInfo.UpstreamResponseHeaders)
+		}
 		// Adjustments actually applied to this attempt (not merely configured).
 		// The token list is displayed by the console; adjust_flags_mask is
 		// dual-written to the indexed-free adjust_flags column for filtering.

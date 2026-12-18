@@ -339,3 +339,25 @@ func TestUpstreamLatencyStoredInLogAdminInfo(t *testing.T) {
 	AppendRelayLogAdminInfo(ctx, &relaycommon.RelayInfo{}, unreported)
 	assert.NotContains(t, unreported.Snapshot()["admin_info"], "upstream_latency", "channels that report no timing carry no record")
 }
+
+func TestUpstreamResponseHeadersStoredInLogAdminInfo(t *testing.T) {
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	other := model.NewLogOther()
+	info := &relaycommon.RelayInfo{
+		UpstreamResponseHeaders: map[string]relaycommon.UpstreamResponseHeaderResult{
+			"apim-request-id": {Status: "received", Values: []string{"req-1"}},
+		},
+	}
+
+	AppendRelayLogAdminInfo(ctx, info, other)
+
+	var stored struct {
+		AdminInfo struct {
+			UpstreamResponseHeaders map[string]relaycommon.UpstreamResponseHeaderResult `json:"upstream_response_headers"`
+		} `json:"admin_info"`
+	}
+	require.NoError(t, common.UnmarshalJsonStr(other.JSONString(), &stored))
+	assert.Equal(t, map[string]relaycommon.UpstreamResponseHeaderResult{
+		"apim-request-id": {Status: "received", Values: []string{"req-1"}},
+	}, stored.AdminInfo.UpstreamResponseHeaders)
+}

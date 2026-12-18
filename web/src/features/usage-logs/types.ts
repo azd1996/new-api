@@ -263,6 +263,10 @@ export interface LogOtherData {
     // Admin-configured downstream request headers recorded with each log,
     // keyed by lowercased header name.
     request_headers?: Record<string, string>
+    upstream_response_headers?: Record<
+      string,
+      { status: 'received' | 'missing' | 'unavailable'; values?: string[] }
+    >
   }
   // Legacy (pre-column) downstream trace-tag storage: older app versions wrote
   // these at the top level of `other`; read as a fallback for old logs.

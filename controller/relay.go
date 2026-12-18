@@ -126,6 +126,18 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	// the same identity used for customer statistics (trace-tag > token > user).
 	customerID, _ := common.CustomerFromContext(c)
 	relayInfo.CustomerRejectsRectification = model.CustomerRejectsRectification(customerID)
+	var headerDetectionEndpoint string
+	if c.Request.Method == http.MethodPost {
+		switch c.Request.URL.Path {
+		case "/v1/messages":
+			headerDetectionEndpoint = "messages"
+		case "/v1/chat/completions":
+			headerDetectionEndpoint = "chat_completions"
+		case "/v1/responses":
+			headerDetectionEndpoint = "responses"
+		}
+	}
+	originalStream := relayInfo.IsStream
 
 	keyRename := &requestKeyRenameState{}
 	defer keyRename.restore(c, relayInfo)
@@ -209,6 +221,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
 		relayInfo.RetryIndex = retryParam.GetRetry()
+		relayInfo.UpstreamResponseHeaders = nil
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
@@ -216,6 +229,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 		service.AppendUsedChannel(c, channel.Id)
+		if headerDetectionEndpoint != "" {
+			names := model.CustomerUpstreamResponseHeaderNames(customerID, headerDetectionEndpoint, channel.Type, originalStream)
+			relayInfo.BeginUpstreamResponseHeaderDetection(names)
+		}
 		// A soft pin from a previous iteration's retry-override is single-use: it was
 		// just consumed by getChannel above, so clear it before the next attempt.
 		service.ClearPinnedChannel(c)

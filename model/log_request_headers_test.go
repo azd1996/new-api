@@ -62,6 +62,37 @@ func TestCustomerLogHeadersSerialization(t *testing.T) {
 	assert.Equal(t, "[]", empty.LogHeadersJSON)
 }
 
+func TestCustomerUpstreamResponseHeaderRulesSerialization(t *testing.T) {
+	customer := &Customer{CustomerId: "response-headers-customer", UpstreamResponseHeaderRules: []UpstreamResponseHeaderRule{{
+		Endpoint: "responses", ChannelType: constant.ChannelTypeAzure, Mode: "both",
+		Headers: []string{" APIM-Request-ID ", "apim-request-id", "x-ms-request-id"},
+	}}}
+	require.NoError(t, customer.serialize())
+	assert.Contains(t, customer.UpstreamResponseHeaderRulesJSON, `"headers":["apim-request-id","x-ms-request-id"]`)
+	customer.hydrate()
+	assert.Equal(t, []string{"apim-request-id", "x-ms-request-id"}, customer.UpstreamResponseHeaderRules[0].Headers)
+
+	invalid := &Customer{UpstreamResponseHeaderRules: []UpstreamResponseHeaderRule{{
+		Endpoint: "responses", ChannelType: constant.ChannelTypeAzure, Mode: "stream", Headers: []string{"authorization"},
+	}}}
+	assert.Error(t, invalid.serialize())
+
+	empty := &Customer{UpstreamResponseHeaderRules: []UpstreamResponseHeaderRule{}}
+	require.NoError(t, empty.serialize())
+	assert.Equal(t, "[]", empty.UpstreamResponseHeaderRulesJSON)
+
+	loaded := &Customer{
+		CustomerId:                      "response-headers-legacy-update",
+		UpstreamResponseHeaderRulesJSON: `[{"endpoint":"messages","channel_type":1,"mode":"stream","headers":["x-old"]}]`,
+	}
+	require.NoError(t, loaded.serialize())
+	assert.Equal(t, `[{"endpoint":"messages","channel_type":1,"mode":"stream","headers":["x-old"]}]`, loaded.UpstreamResponseHeaderRulesJSON)
+
+	loaded.UpstreamResponseHeaderRules = []UpstreamResponseHeaderRule{}
+	require.NoError(t, loaded.serialize())
+	assert.Equal(t, "[]", loaded.UpstreamResponseHeaderRulesJSON)
+}
+
 func newRequestHeaderLogDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})

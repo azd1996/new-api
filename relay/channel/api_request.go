@@ -630,6 +630,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		req = req.WithContext(upstreamCtx)
 	}
 	resp, err := relayClient.Do(req)
+	if resp != nil {
+		info.CaptureUpstreamResponseHeaders(resp)
+	}
 	if !stopClientWatch() {
 		cancelUpstream()
 		if resp != nil {

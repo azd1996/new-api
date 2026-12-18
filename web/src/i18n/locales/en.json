@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Client disconnect global switch must be a boolean": "Client disconnect global switch must be a boolean",
     "Min": "Min",
     "Max": "Max",
@@ -7,9 +10,6 @@
     "Token bounds must be decimal integers from 0 to 9007199254740991.": "Token bounds must be decimal integers from 0 to 9007199254740991.",
     "Minimum tokens must not exceed maximum tokens.": "Minimum tokens must not exceed maximum tokens.",
     "Token ranges are inclusive. Leave a bound blank for no limit. Input and output ranges both apply.": "Token ranges are inclusive. Leave a bound blank for no limit. Input and output ranges both apply.",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "_copy": "_copy",
     "，": ", ",
     ", and": ", and",
@@ -8228,6 +8228,24 @@
     "Preserved status codes": "Preserved status codes",
     "Comma-separated status codes that are never rewritten, e.g. 401, 402, 403, 429.": "Comma-separated status codes that are never rewritten, e.g. 401, 402, 403, 429.",
     "Leave empty to apply to all models. Case-insensitive prefixes, one per line (e.g. claude-).": "Leave empty to apply to all models. Case-insensitive prefixes, one per line (e.g. claude-).",
-    "Matching errors will be returned as HTTP {{status}}.": "Matching errors will be returned as HTTP {{status}}."
+    "Matching errors will be returned as HTTP {{status}}.": "Matching errors will be returned as HTTP {{status}}.",
+    "Last 30 Minutes": "Last 30 Minutes",
+    "Previous Hour": "Previous Hour",
+    "Run a search to see results": "Run a search to see results",
+    "Yesterday": "Yesterday",
+    "Detect upstream response headers": "Detect upstream response headers",
+    "Enter one valid HTTP header name per line.": "Enter one valid HTTP header name per line.",
+    "Enter one header name per line. Detection results appear in admin log details.": "Enter one header name per line. Detection results appear in admin log details.",
+    "Non-streaming": "Non-streaming",
+    "Remove rule": "Remove rule",
+    "Response header names": "Response header names",
+    "Response header rule {{number}}": "Response header rule {{number}}",
+    "Response mode": "Response mode",
+    "Streaming and non-streaming": "Streaming and non-streaming",
+    "Upstream response headers": "Upstream response headers",
+    "Messages": "Messages",
+    "Chat Completions": "Chat Completions",
+    "Responses": "Responses",
+    "Configure endpoint, channel type and response mode. Results appear in admin log details.": "Configure endpoint, channel type and response mode. Results appear in admin log details."
   }
 }

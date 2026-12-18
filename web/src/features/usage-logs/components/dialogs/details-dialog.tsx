@@ -602,6 +602,10 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const showAdminIp =
     !!props.log.ip && (showTiming || (props.isAdmin && isTopup))
   const adminInfo = other?.admin_info
+  const upstreamResponseHeaders =
+    props.isAdmin && adminInfo?.upstream_response_headers
+      ? Object.entries(adminInfo.upstream_response_headers)
+      : []
   const upstreamTiming = props.isAdmin
     ? getUpstreamTimingComparison(other, props.log.use_time)
     : null
@@ -897,6 +901,34 @@ export function DetailsDialog(props: DetailsDialogProps) {
                     .map(([name, value]) => `${name}: ${value}`)
                     .join('\n')}
                 </span>
+              }
+              mono
+            />
+          )}
+
+          {upstreamResponseHeaders.length > 0 && (
+            <DetailRow
+              label={t('Upstream response headers')}
+              value={
+                <dl className='space-y-2 text-left'>
+                  {upstreamResponseHeaders.map(([name, result]) => (
+                    <div key={name}>
+                      <dt className='break-all'>{name}</dt>
+                      <dd className='text-muted-foreground'>
+                        {result.status === 'received' && t('Received')}
+                        {result.status === 'missing' && t('Missing')}
+                        {result.status === 'unavailable' && t('Unavailable')}
+                      </dd>
+                      {result.status === 'received' && !!result.values?.length && (
+                        <dd className='whitespace-pre-wrap break-all'>
+                          {result.values
+                            .map((value) => (value === '' ? '""' : value))
+                            .join('\n')}
+                        </dd>
+                      )}
+                    </div>
+                  ))}
+                </dl>
               }
               mono
             />

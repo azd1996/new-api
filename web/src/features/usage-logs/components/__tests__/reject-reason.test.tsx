@@ -77,6 +77,29 @@ function renderDetails(isAdmin: boolean): void {
   )
 }
 
+function renderHeaderDetails(isAdmin: boolean): void {
+  const queryClient = new QueryClient()
+  queryClients.push(queryClient)
+  render(
+    <QueryClientProvider client={queryClient}>
+      <DetailsDialog
+        log={makeLog({
+          admin_info: {
+            upstream_response_headers: {
+              'x-request-id': { status: 'received', values: ['req-upstream'] },
+              'x-missing': { status: 'missing' },
+            },
+          },
+        })}
+        isAdmin={isAdmin}
+        isRoot={false}
+        open
+        onOpenChange={() => undefined}
+      />
+    </QueryClientProvider>
+  )
+}
+
 afterEach(() => {
   for (const queryClient of queryClients) {
     queryClient.clear()
@@ -97,5 +120,21 @@ describe('usage log reject reason', () => {
 
     expect(screen.queryByText('Reject Reason')).toBeNull()
     expect(screen.queryByText('blocked by channel policy')).toBeNull()
+  })
+
+  test('shows upstream response header results only to admins', () => {
+    renderHeaderDetails(true)
+
+    expect(screen.getByText('Upstream response headers')).toBeInTheDocument()
+    expect(screen.getByText('x-request-id')).toBeInTheDocument()
+    expect(screen.getByText('req-upstream')).toBeInTheDocument()
+    expect(screen.getByText('x-missing')).toBeInTheDocument()
+  })
+
+  test('hides upstream response header results from non-admin users', () => {
+    renderHeaderDetails(false)
+
+    expect(screen.queryByText('Upstream response headers')).toBeNull()
+    expect(screen.queryByText('req-upstream')).toBeNull()
   })
 })

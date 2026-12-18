@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -17,6 +18,30 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRelayInfoCaptureUpstreamResponseHeaders(t *testing.T) {
+	info := &RelayInfo{}
+	info.BeginUpstreamResponseHeaderDetection([]string{"x-request-id", "x-missing"})
+	info.CaptureUpstreamResponseHeaders(&http.Response{Header: http.Header{
+		"X-Request-Id": {"req-1", "req-2"},
+	}})
+
+	assert.Equal(t, UpstreamResponseHeaderResult{Status: "received", Values: []string{"req-1", "req-2"}}, info.UpstreamResponseHeaders["x-request-id"])
+	assert.Equal(t, UpstreamResponseHeaderResult{Status: "missing"}, info.UpstreamResponseHeaders["x-missing"])
+	info.BeginUpstreamResponseHeaderDetection([]string{"x-request-id"})
+	assert.Equal(t, UpstreamResponseHeaderResult{Status: "unavailable"}, info.UpstreamResponseHeaders["x-request-id"])
+}
+
+func TestRelayInfoCaptureUpstreamResponseHeaderValue(t *testing.T) {
+	info := &RelayInfo{}
+	info.BeginUpstreamResponseHeaderDetection([]string{"x-amzn-requestid", "x-other"})
+	info.CaptureUpstreamResponseHeaders(&http.Response{Header: http.Header{
+		"X-Other": {"other-value"},
+	}})
+	info.CaptureUpstreamResponseHeaderValue("x-amzn-requestid", "aws-req")
+	assert.Equal(t, UpstreamResponseHeaderResult{Status: "received", Values: []string{"aws-req"}}, info.UpstreamResponseHeaders["x-amzn-requestid"])
+	assert.Equal(t, UpstreamResponseHeaderResult{Status: "received", Values: []string{"other-value"}}, info.UpstreamResponseHeaders["x-other"])
+}
 
 func TestRelayInfoGetFinalRequestRelayFormatPrefersExplicitFinal(t *testing.T) {
 	info := &RelayInfo{

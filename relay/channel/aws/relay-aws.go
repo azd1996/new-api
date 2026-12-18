@@ -24,10 +24,12 @@ import (
 
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/middleware"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	bedrockruntimeTypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/aws/smithy-go/auth/bearer"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 // getAwsErrorStatusCode extracts HTTP status code from AWS SDK error
@@ -252,7 +254,17 @@ func awsHandler(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) (*types
 
 	awsResp, err := a.AwsClient.InvokeModel(ctx, a.AwsReq.(*bedrockruntime.InvokeModelInput))
 	if err != nil {
+		var responseErr interface{ HTTPResponse() *smithyhttp.Response }
+		if errors.As(err, &responseErr) && responseErr.HTTPResponse() != nil {
+			info.CaptureUpstreamResponseHeaders(responseErr.HTTPResponse().Response)
+		}
 		return newAwsInvokeError(requestContext, err, "InvokeModel"), nil
+	}
+	if raw, ok := middleware.GetRawResponse(awsResp.ResultMetadata).(*smithyhttp.Response); ok && raw != nil {
+		info.CaptureUpstreamResponseHeaders(raw.Response)
+	}
+	if requestID, ok := awsResp.ResultMetadata.Get("RequestID").(string); ok && requestID != "" {
+		info.CaptureUpstreamResponseHeaderValue("x-amzn-requestid", requestID)
 	}
 
 	claudeInfo := &claude.ClaudeResponseInfo{
@@ -282,7 +294,17 @@ func awsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) (
 
 	awsResp, err := a.AwsClient.InvokeModelWithResponseStream(ctx, a.AwsReq.(*bedrockruntime.InvokeModelWithResponseStreamInput))
 	if err != nil {
+		var responseErr interface{ HTTPResponse() *smithyhttp.Response }
+		if errors.As(err, &responseErr) && responseErr.HTTPResponse() != nil {
+			info.CaptureUpstreamResponseHeaders(responseErr.HTTPResponse().Response)
+		}
 		return newAwsInvokeError(requestContext, err, "InvokeModelWithResponseStream"), nil
+	}
+	if raw, ok := middleware.GetRawResponse(awsResp.ResultMetadata).(*smithyhttp.Response); ok && raw != nil {
+		info.CaptureUpstreamResponseHeaders(raw.Response)
+	}
+	if requestID, ok := awsResp.ResultMetadata.Get("RequestID").(string); ok && requestID != "" {
+		info.CaptureUpstreamResponseHeaderValue("x-amzn-requestid", requestID)
 	}
 	stream := awsResp.GetStream()
 	defer stream.Close()

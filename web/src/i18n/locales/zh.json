@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Client disconnect global switch must be a boolean": "客户端断开全局开关必须为布尔值",
     "Min": "最小值",
     "Max": "最大值",
@@ -7,9 +10,6 @@
     "Token bounds must be decimal integers from 0 to 9007199254740991.": "Token 范围边界必须为 0 至 9007199254740991 的十进制整数。",
     "Minimum tokens must not exceed maximum tokens.": "Token 最小值不能大于最大值。",
     "Token ranges are inclusive. Leave a bound blank for no limit. Input and output ranges both apply.": "Token 范围包含边界值。留空表示不限制。输入和输出范围同时生效。",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "_copy": "_复制",
     "，": "，",
     ", and": "，和",
@@ -8228,6 +8228,24 @@
     "Preserved status codes": "保留的状态码",
     "Comma-separated status codes that are never rewritten, e.g. 401, 402, 403, 429.": "永不改写的状态码，用逗号分隔，例如 401, 402, 403, 429。",
     "Leave empty to apply to all models. Case-insensitive prefixes, one per line (e.g. claude-).": "留空表示对所有模型生效。前缀不区分大小写，每行一个（例如 claude-）。",
-    "Matching errors will be returned as HTTP {{status}}.": "符合条件的错误将以 HTTP {{status}} 返回。"
+    "Matching errors will be returned as HTTP {{status}}.": "符合条件的错误将以 HTTP {{status}} 返回。",
+    "Last 30 Minutes": "过去 30 分钟",
+    "Previous Hour": "上一个小时",
+    "Run a search to see results": "点击搜索查看结果",
+    "Yesterday": "昨天",
+    "Detect upstream response headers": "检测上游响应头",
+    "Enter one valid HTTP header name per line.": "请每行输入一个有效的 HTTP 头名称。",
+    "Enter one header name per line. Detection results appear in admin log details.": "请每行输入一个响应头名称，检测结果会显示在管理员日志详情中。",
+    "Non-streaming": "非流式",
+    "Remove rule": "移除规则",
+    "Response header names": "响应头名称",
+    "Response header rule {{number}}": "响应头规则 {{number}}",
+    "Response mode": "响应模式",
+    "Streaming and non-streaming": "流式和非流式",
+    "Upstream response headers": "上游响应头",
+    "Messages": "Messages 接口",
+    "Chat Completions": "Chat Completions 接口",
+    "Responses": "Responses 接口",
+    "Configure endpoint, channel type and response mode. Results appear in admin log details.": "配置端点、渠道类型和响应模式，检测结果会显示在管理员日志详情中。"
   }
 }

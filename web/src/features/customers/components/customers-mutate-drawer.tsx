@@ -54,9 +54,17 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { handleServerError } from '@/lib/handle-server-error'
 import { createServerError } from '@/lib/server-error-message'
 
+import { CHANNEL_TYPE_OPTIONS } from '@/features/channels/constants'
 import { createCustomer, getCustomer, updateCustomer } from '../api'
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
@@ -99,6 +107,10 @@ export function CustomersMutateDrawer(props: CustomersMutateDrawerProps) {
     control: form.control,
     name: 'prefix_discounts',
   })
+  const responseHeaderRules = useFieldArray({
+    control: form.control,
+    name: 'upstream_response_header_rules',
+  })
 
   useEffect(() => {
     let active = true
@@ -133,7 +145,10 @@ export function CustomersMutateDrawer(props: CustomersMutateDrawerProps) {
     if (isLoading || loadFailed) return
     setIsSubmitting(true)
     try {
-      const payload = transformFormDataToPayload(data)
+      const payload = transformFormDataToPayload(
+        data,
+        form.getFieldState('upstream_response_header_rules').isDirty
+      )
       const result =
         isUpdate && props.currentRow
           ? await updateCustomer({ ...payload, id: props.currentRow.id })
@@ -381,6 +396,202 @@ export function CustomersMutateDrawer(props: CustomersMutateDrawerProps) {
                     </FormItem>
                   )}
                 />
+              </SideDrawerSection>
+              <SideDrawerSection>
+                <SideDrawerSectionHeader
+                  title={t('Detect upstream response headers')}
+                  description={t(
+                    'Configure endpoint, channel type and response mode. Results appear in admin log details.'
+                  )}
+                />
+                <div className='space-y-3'>
+                  {responseHeaderRules.fields.map((row, index) => (
+                    <div
+                      key={row.id}
+                      className='space-y-3 rounded-lg border p-3'
+                    >
+                      <div className='flex items-center justify-between gap-2'>
+                        <p className='text-sm font-medium'>
+                          {t('Response header rule {{number}}', {
+                            number: index + 1,
+                          })}
+                        </p>
+                        <Button
+                          type='button'
+                          variant='ghost'
+                          size='icon'
+                          aria-label={t('Remove rule')}
+                          onClick={() => responseHeaderRules.remove(index)}
+                        >
+                          <Trash2 className='text-destructive h-4 w-4' />
+                        </Button>
+                      </div>
+                      <div className='grid gap-3 md:grid-cols-3'>
+                        <FormField
+                          control={form.control}
+                          name={`upstream_response_header_rules.${index}.endpoint`}
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Endpoint')}</FormLabel>
+                              <Select
+                                value={field.value}
+                                onValueChange={field.onChange}
+                                items={[
+                                  {
+                                    value: 'messages',
+                                    label: t('Messages'),
+                                  },
+                                  {
+                                    value: 'chat_completions',
+                                    label: t('Chat Completions'),
+                                  },
+                                  {
+                                    value: 'responses',
+                                    label: t('Responses'),
+                                  },
+                                ]}
+                              >
+                                <FormControl>
+                                  <SelectTrigger className='w-full'>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                  <SelectItem value='messages'>
+                                    {t('Messages')}
+                                  </SelectItem>
+                                  <SelectItem value='chat_completions'>
+                                    {t('Chat Completions')}
+                                  </SelectItem>
+                                  <SelectItem value='responses'>
+                                    {t('Responses')}
+                                  </SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name={`upstream_response_header_rules.${index}.channel_type`}
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Channel type')}</FormLabel>
+                              <Select
+                                value={field.value}
+                                onValueChange={(value) =>
+                                  field.onChange(Number(value))
+                                }
+                                items={CHANNEL_TYPE_OPTIONS.map((option) => ({
+                                  value: option.value,
+                                  label: t(option.label),
+                                }))}
+                              >
+                                <FormControl>
+                                  <SelectTrigger className='w-full'>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                  {CHANNEL_TYPE_OPTIONS.map((option) => (
+                                    <SelectItem
+                                      key={option.value}
+                                      value={option.value}
+                                    >
+                                      {t(option.label)}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name={`upstream_response_header_rules.${index}.mode`}
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Response mode')}</FormLabel>
+                              <Select
+                                value={field.value}
+                                onValueChange={field.onChange}
+                                items={[
+                                  { value: 'stream', label: t('Streaming') },
+                                  {
+                                    value: 'non_stream',
+                                    label: t('Non-streaming'),
+                                  },
+                                  {
+                                    value: 'both',
+                                    label: t('Streaming and non-streaming'),
+                                  },
+                                ]}
+                              >
+                                <FormControl>
+                                  <SelectTrigger className='w-full'>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                  <SelectItem value='stream'>
+                                    {t('Streaming')}
+                                  </SelectItem>
+                                  <SelectItem value='non_stream'>
+                                    {t('Non-streaming')}
+                                  </SelectItem>
+                                  <SelectItem value='both'>
+                                    {t('Streaming and non-streaming')}
+                                  </SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+                      <FormField
+                        control={form.control}
+                        name={`upstream_response_header_rules.${index}.headers`}
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{t('Response header names')}</FormLabel>
+                            <FormControl>
+                              <Textarea
+                                rows={3}
+                                aria-label={t('Response header names')}
+                                placeholder={'x-amzn-requestid\napim-request-id'}
+                                className='font-mono text-xs'
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormDescription>
+                              {t('Enter one valid HTTP header name per line.')}
+                            </FormDescription>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  ))}
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() =>
+                      responseHeaderRules.append({
+                        endpoint: 'messages',
+                        channel_type: 1,
+                        mode: 'non_stream',
+                        headers: '',
+                      })
+                    }
+                  >
+                    <Plus className='h-4 w-4' />
+                    {t('Add rule')}
+                  </Button>
+                </div>
               </SideDrawerSection>
               <CustomerCachePolicyTest
                 customerId={props.currentRow?.customer_id}

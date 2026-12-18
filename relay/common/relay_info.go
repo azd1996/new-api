@@ -202,7 +202,8 @@ type RelayInfo struct {
 	// AdjustFlags records which request adjustments were actually applied to
 	// the current attempt (not merely configured). Reset at the start of every
 	// attempt and written to consume and error logs; admin-only.
-	AdjustFlags AdjustmentFlag
+	AdjustFlags             AdjustmentFlag
+	UpstreamResponseHeaders map[string]UpstreamResponseHeaderResult
 	// RecentAdjustments marks the customer cache-optimization rules that are
 	// enabled for this attempt and whose customer config changed within the
 	// adjustment-guard grace window. Recomputed per attempt.
