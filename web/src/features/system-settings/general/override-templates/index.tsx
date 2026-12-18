@@ -29,6 +29,7 @@ import { SettingsPageActionsPortal } from '../../components/settings-page-contex
 import { SettingsSection } from '../../components/settings-section'
 import { useUpdateOption } from '../../hooks/use-update-option'
 import { TemplateEditorDialog } from './template-editor-dialog'
+import { TemplateUsageDialog } from './template-usage-dialog'
 import type {
   OverrideTemplateItem,
   OverrideTemplateKind,
@@ -39,13 +40,17 @@ function parseTemplates(jsonStr: string): OverrideTemplateItem[] {
   try {
     const arr = JSON.parse(jsonStr || '[]')
     if (!Array.isArray(arr)) return []
-    return arr.map((item: Record<string, unknown>, i: number) => ({
-      id: i,
-      name: typeof item?.name === 'string' ? item.name : '',
-      description:
-        typeof item?.description === 'string' ? item.description : '',
-      content: JSON.stringify(item?.content ?? null, null, 2),
-    }))
+    return arr.map((item: Record<string, unknown>, i: number) => {
+      const name = typeof item?.name === 'string' ? item.name : ''
+      return {
+        id: i,
+        name,
+        savedName: name.trim(),
+        description:
+          typeof item?.description === 'string' ? item.description : '',
+        content: JSON.stringify(item?.content ?? null, null, 2),
+      }
+    })
   } catch {
     return []
   }
@@ -73,6 +78,7 @@ function normalizeSerialized(jsonStr: string): string {
 }
 
 function TemplateTable(props: {
+  kind: OverrideTemplateKind
   title: string
   items: OverrideTemplateItem[]
   emptyContent: string
@@ -113,7 +119,14 @@ function TemplateTable(props: {
             className: 'text-right',
             cellClassName: 'text-right',
             cell: (item, idx) => (
-              <div className='flex justify-end gap-1'>
+              <div className='flex items-center justify-end gap-1'>
+                {item.savedName && (
+                  <TemplateUsageDialog
+                    key={item.savedName}
+                    kind={props.kind}
+                    savedName={item.savedName}
+                  />
+                )}
                 <Button
                   variant='ghost'
                   size='icon'
@@ -314,6 +327,7 @@ export function OverrideTemplatesSection(props: Props) {
         </Alert>
 
         <TemplateTable
+          kind='param'
           title={t('Parameter Override Templates')}
           items={paramTemplates}
           emptyContent={t('No templates yet')}
@@ -323,6 +337,7 @@ export function OverrideTemplatesSection(props: Props) {
         />
 
         <TemplateTable
+          kind='retry'
           title={t('Retry Override Templates')}
           items={retryTemplates}
           emptyContent={t('No templates yet')}
@@ -332,6 +347,7 @@ export function OverrideTemplatesSection(props: Props) {
         />
 
         <TemplateTable
+          kind='rename'
           title={t('Request Body Field Rename Templates')}
           items={renameTemplates}
           emptyContent={t('No templates yet')}

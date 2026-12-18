@@ -164,6 +164,7 @@ export function TemplateEditorDialog(props: Props) {
 
     props.onSave({
       id: props.item?.id,
+      savedName: props.item?.savedName,
       name: trimmedName,
       description: description.trim(),
       content,
