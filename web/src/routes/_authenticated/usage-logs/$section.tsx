@@ -32,6 +32,7 @@ import {
 } from '@/features/usage-logs/section-registry'
 
 const usageLogsSearchSchema = z.object({
+  submittedAt: z.number().optional().catch(undefined),
   ...tokenRangeSearchFields,
   view: z.enum(['list', 'stats', 'sessions']).optional().catch('list'),
   page: z.number().optional().catch(1),

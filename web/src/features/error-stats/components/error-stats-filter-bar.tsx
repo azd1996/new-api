@@ -118,6 +118,7 @@ export function ErrorStatsFilterBar(props: ErrorStatsFilterBarProps) {
             {t('Date Range')}
           </Label>
           <CompactDateTimeRangePicker
+            showRecentPresets
             start={props.draft.start}
             end={props.draft.end}
             onChange={(range) =>

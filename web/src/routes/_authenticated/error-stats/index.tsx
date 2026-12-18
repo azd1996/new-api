@@ -22,6 +22,7 @@ import z from 'zod'
 import { ErrorStats } from '@/features/error-stats'
 
 const errorStatsSearchSchema = z.object({
+  submittedAt: z.number().optional().catch(undefined),
   startTime: z.number().optional(),
   endTime: z.number().optional(),
   statusCode: z.string().optional().catch(''),

@@ -108,6 +108,7 @@ export function UsageLogsTable({
   } = useLogsViewScope()
   const isMobile = useMediaQuery('(max-width: 640px)')
   const searchParams = route.useSearch()
+  const hasSubmitted = searchParams.submittedAt != null
   const userId = useAuthStore((state) => state.auth.user?.id)
   const { data: showBillingSource = false } = useQuery({
     queryKey: ['usage-log-billing-source', isAdmin, userId],
@@ -182,7 +183,9 @@ export function UsageLogsTable({
       searchParams,
       t,
     ],
-    enabled: viewMode === 'list',
+    enabled: hasSubmitted && viewMode === 'list',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async () => {
       const result = await fetchLogsByCategory({
         logCategory,
@@ -201,6 +204,7 @@ export function UsageLogsTable({
     },
     placeholderData: (previousData, previousQuery) => {
       if (
+        hasSubmitted &&
         previousQuery?.queryKey[1] === logCategory &&
         previousQuery.queryKey[2] === viewAccess
       ) {
@@ -242,7 +246,7 @@ export function UsageLogsTable({
     <CommonLogsFilterBar table={table} showStats={viewMode === 'list'} />
   )
 
-  if (isCommon && viewMode === 'sessions') {
+  if (isCommon && viewMode === 'sessions' && hasSubmitted) {
     return <UsageLogsSessions toolbar={commonToolbar} />
   }
 
@@ -255,6 +259,15 @@ export function UsageLogsTable({
     )
   }
 
+  const emptyTitle = hasSubmitted
+    ? t('No Logs Found')
+    : t('Run a search to see results')
+  const emptyDescription = hasSubmitted
+    ? t(
+        'No usage logs available. Logs will appear here once API calls are made.'
+      )
+    : ''
+
   return (
     <DataTablePage
       table={table}
@@ -262,10 +275,8 @@ export function UsageLogsTable({
       columns={columns as ColumnDef<Record<string, unknown>>[]}
       isLoading={isLoadingData}
       isFetching={isFetching}
-      emptyTitle={t('No Logs Found')}
-      emptyDescription={t(
-        'No usage logs available. Logs will appear here once API calls are made.'
-      )}
+      emptyTitle={emptyTitle}
+      emptyDescription={emptyDescription}
       skeletonKeyPrefix='usage-log-skeleton'
       applyHeaderSize
       tableClassName={cn(
@@ -276,6 +287,8 @@ export function UsageLogsTable({
           table={table}
           isLoading={isLoadingData}
           logCategory={logCategory}
+          emptyTitle={emptyTitle}
+          emptyDescription={emptyDescription}
         />
       }
       toolbar={

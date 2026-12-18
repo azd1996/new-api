@@ -23,7 +23,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { SectionPageLayout } from '@/components/layout'
+import { SectionPageLayout } from '@/components/layout/components/section-page-layout'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useIsAdmin } from '@/hooks/use-admin'
@@ -71,6 +71,7 @@ const DEFAULT_ATTRIBUTIONS = [
 ]
 
 interface ErrorStatsSearch {
+  submittedAt?: number
   startTime?: number
   endTime?: number
   statusCode?: string
@@ -153,9 +154,11 @@ export function ErrorStats() {
   )
 
   const statsQuery = useQuery({
-    queryKey: ['error-stats', params],
+    queryKey: ['error-stats', params, search.submittedAt],
     queryFn: () => getErrorStats(params),
-    enabled: isAdmin,
+    enabled: isAdmin && search.submittedAt != null,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 
   const items = useMemo<ErrorStatItem[]>(
@@ -329,6 +332,7 @@ export function ErrorStats() {
     void navigate({
       to: '/error-stats',
       search: {
+        submittedAt: Math.max(Date.now(), (search.submittedAt ?? 0) + 1),
         startTime: draft.start ? draft.start.getTime() : undefined,
         endTime: draft.end ? draft.end.getTime() : undefined,
         statusCode: draft.statusCode || undefined,
@@ -386,6 +390,7 @@ export function ErrorStats() {
       to: '/usage-logs/$section',
       params: { section: 'common' },
       search: {
+        submittedAt: Date.now(),
         type: ['5'],
         errorSignatureHash: item.signature_hash,
         errorSignature: item.signature,
@@ -486,23 +491,29 @@ export function ErrorStats() {
                   </div>
                 </div>
                 <div className='min-h-0 flex-1'>
-                  <ErrorStatsTable
-                    items={items}
-                    total={total}
-                    isLoading={statsQuery.isLoading}
-                    viewMode={viewMode}
-                    savingHash={savingHash}
-                    shortNameOptions={shortNameOptions}
-                    attributionOptions={attributionOptions}
-                    aiGeneratingHash={
-                      generateRuleMutation.isPending
-                        ? (aiRuleItem?.signature_hash ?? null)
-                        : null
-                    }
-                    onSaveAlias={handleSaveAlias}
-                    onDrillDown={handleDrillDown}
-                    onGenerateRule={handleGenerateRule}
-                  />
+                  {search.submittedAt == null ? (
+                    <div className='text-muted-foreground py-8 text-center text-sm'>
+                      {t('Run a search to see results')}
+                    </div>
+                  ) : (
+                    <ErrorStatsTable
+                      items={items}
+                      total={total}
+                      isLoading={statsQuery.isLoading}
+                      viewMode={viewMode}
+                      savingHash={savingHash}
+                      shortNameOptions={shortNameOptions}
+                      attributionOptions={attributionOptions}
+                      aiGeneratingHash={
+                        generateRuleMutation.isPending
+                          ? (aiRuleItem?.signature_hash ?? null)
+                          : null
+                      }
+                      onSaveAlias={handleSaveAlias}
+                      onDrillDown={handleDrillDown}
+                      onGenerateRule={handleGenerateRule}
+                    />
+                  )}
                 </div>
               </Tabs>
             </div>

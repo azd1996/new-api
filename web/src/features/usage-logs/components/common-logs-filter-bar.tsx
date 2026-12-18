@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQueryClient, useIsFetching, useQuery } from '@tanstack/react-query'
+import { useIsFetching, useQuery } from '@tanstack/react-query'
 import { useNavigate, getRouteApi } from '@tanstack/react-router'
 import type { Table } from '@tanstack/react-table'
 import { Eye, EyeOff } from 'lucide-react'
@@ -50,7 +50,6 @@ import {
 import { getEnabledModels } from '@/features/channels/api'
 import { CustomerFilterCombobox } from '@/features/customers/components/customer-filter-combobox'
 import { getGroups } from '@/features/users/api'
-import { useMediaQuery } from '@/hooks'
 import { getUserGroups } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
@@ -239,10 +238,8 @@ export function CommonLogsFilterBar<TData>(
   props: CommonLogsFilterBarProps<TData>
 ) {
   const { t } = useTranslation()
-  const isMobile = useMediaQuery('(max-width: 640px)')
   const tokenRangeId = useId()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const searchParams = route.useSearch()
   const { isAdminView: isAdmin } = useLogsViewScope()
   const { sensitiveVisible, setSensitiveVisible } = useUsageLogsContext()
@@ -486,25 +483,22 @@ export function CommonLogsFilterBar<TData>(
     [searchState]
   )
 
-  const handleApply = useCallback(
-    (nextFilters: CommonLogFilters = filters) => {
-      if (!tokenRangeSchema.safeParse(nextFilters).success) return false
-      const filterParams = buildSearchParams(nextFilters, 'common')
-      navigate({
-        to: '/usage-logs/$section',
-        params: { section: 'common' },
-        search: {
-          ...filterParams,
-          type: [logType],
-          page: 1,
-        },
-      })
-      queryClient.invalidateQueries({ queryKey: ['logs'] })
-      queryClient.invalidateQueries({ queryKey: ['usage-logs-stats'] })
-      return true
-    },
-    [filters, logType, navigate, queryClient]
-  )
+  const handleApply = useCallback(() => {
+    if (!tokenRangeSchema.safeParse(filters).success) return false
+    const filterParams = buildSearchParams(filters, 'common')
+    navigate({
+      to: '/usage-logs/$section',
+      params: { section: 'common' },
+      search: {
+        ...filterParams,
+        view: searchParams.view,
+        submittedAt: Math.max(Date.now(), (searchParams.submittedAt ?? 0) + 1),
+        type: [logType],
+        page: 1,
+      },
+    })
+    return true
+  }, [filters, logType, navigate, searchParams.submittedAt, searchParams.view])
 
   const handleReset = useCallback(() => {
     const { start, end } = getDefaultTimeRange()
@@ -526,11 +520,10 @@ export function CommonLogsFilterBar<TData>(
       search: {
         page: 1,
         ...resetSearch,
+        view: searchParams.view,
       },
     })
-    queryClient.invalidateQueries({ queryKey: ['logs'] })
-    queryClient.invalidateQueries({ queryKey: ['usage-logs-stats'] })
-  }, [navigate, queryClient])
+  }, [navigate, searchParams.view])
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -632,14 +625,12 @@ export function CommonLogsFilterBar<TData>(
   const dateRangeFilter = (
     <LogsFilterField>
       <CompactDateTimeRangePicker
+        showRecentPresets
         start={filters.startTime}
         end={filters.endTime}
         onChange={({ start, end }) => {
           handleChange('startTime', start)
           handleChange('endTime', end)
-          if (isMobile) {
-            handleApply({ ...filters, startTime: start, endTime: end })
-          }
         }}
       />
     </LogsFilterField>

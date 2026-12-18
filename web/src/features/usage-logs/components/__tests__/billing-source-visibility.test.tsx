@@ -71,7 +71,7 @@ async function renderLogs(props: {
       other: JSON.stringify({ billing_source: source }),
     })
   )
-  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
     let data: unknown = { quota: 0, rpm: 0, tpm: 0 }
     if (url === '/api/subscription/admin/plans') {
       data = props.enabledPlans.map((enabled) => ({ plan: { enabled } }))
@@ -87,7 +87,11 @@ async function renderLogs(props: {
       url.startsWith('/api/log/self?')
     ) {
       data = { items: records, total: records.length }
-    } else if (url === '/api/group/') {
+    } else if (
+      ['/api/group/', '/api/channel/models_enabled', '/api/log/nodes'].includes(
+        url
+      )
+    ) {
       data = []
     } else if (url === '/api/user/self/groups') {
       data = {}
@@ -116,6 +120,13 @@ async function renderLogs(props: {
       </UsageLogsProvider>
     </QueryClientProvider>
   )
+  const search = await screen.findByRole('button', { name: 'Search' })
+  expect(get.mock.calls.map(([url]) => url)).not.toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^\/api\/log(?:\/self)?(?:\/stat)?\?/),
+    ])
+  )
+  await userEvent.setup().click(search)
   await screen.findAllByText('$0.01')
   await waitFor(() => expect(client.isFetching()).toBe(0))
   return client

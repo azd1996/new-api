@@ -35,6 +35,7 @@ interface CompactDateTimeRangePickerProps {
   end?: Date
   onChange: (range: { start?: Date; end?: Date }) => void
   className?: string
+  showRecentPresets?: boolean
 }
 
 function toInputValue(date?: Date): string {
@@ -52,6 +53,7 @@ export function CompactDateTimeRangePicker({
   end,
   onChange,
   className,
+  showRecentPresets = false,
 }: CompactDateTimeRangePickerProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -89,12 +91,36 @@ export function CompactDateTimeRangePicker({
     setOpen(false)
   }
 
-  const applyPreset = (kind: 'today' | '7d' | 'week' | '30d' | 'month') => {
+  const applyPreset = (
+    kind:
+      | 'today'
+      | 'yesterday'
+      | 'previousHour'
+      | 'last30Minutes'
+      | '7d'
+      | 'week'
+      | '30d'
+      | 'month'
+  ) => {
     const now = dayjs()
+    const yesterday = now.subtract(1, 'day')
+    const hourStart = now.startOf('hour')
     const presets = {
       today: {
         start: now.startOf('day').toDate(),
         end: now.endOf('day').toDate(),
+      },
+      yesterday: {
+        start: yesterday.startOf('day').toDate(),
+        end: yesterday.endOf('day').toDate(),
+      },
+      previousHour: {
+        start: hourStart.subtract(1, 'hour').toDate(),
+        end: hourStart.subtract(1, 'millisecond').toDate(),
+      },
+      last30Minutes: {
+        start: now.subtract(30, 'minute').toDate(),
+        end: now.toDate(),
       },
       '7d': {
         start: now.subtract(6, 'day').startOf('day').toDate(),
@@ -180,51 +206,33 @@ export function CompactDateTimeRangePicker({
           </div>
 
           <div className='flex flex-wrap gap-1.5'>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('today')}
-            >
-              {t('Today')}
-            </Button>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('7d')}
-            >
-              {t('7 Days')}
-            </Button>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('week')}
-            >
-              {t('This week')}
-            </Button>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('30d')}
-            >
-              {t('30 Days')}
-            </Button>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('month')}
-            >
-              {t('Current month')}
-            </Button>
+            {(
+              [
+                ['today', t('Today')],
+                ...(showRecentPresets
+                  ? ([
+                      ['yesterday', t('Yesterday')],
+                      ['previousHour', t('Previous Hour')],
+                      ['last30Minutes', t('Last 30 Minutes')],
+                    ] as const)
+                  : []),
+                ['7d', t('7 Days')],
+                ['week', t('This week')],
+                ['30d', t('30 Days')],
+                ['month', t('Current month')],
+              ] as const
+            ).map(([preset, label]) => (
+              <Button
+                key={preset}
+                type='button'
+                variant='secondary'
+                size='sm'
+                className='h-7 flex-1 px-2 text-xs'
+                onClick={() => applyPreset(preset)}
+              >
+                {label}
+              </Button>
+            ))}
           </div>
 
           <div className='flex justify-end'>

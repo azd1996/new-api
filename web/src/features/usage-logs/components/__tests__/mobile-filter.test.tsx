@@ -70,7 +70,7 @@ function Fixture() {
     </UsageLogsProvider>
   )
 }
-async function renderMobileFilter() {
+async function renderMobileFilter(submitted = false) {
   const original = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     ...original(query),
@@ -94,7 +94,7 @@ async function renderMobileFilter() {
     routeTree: root.addChildren([auth.addChildren([logs])]),
     history: createMemoryHistory({
       initialEntries: [
-        '/usage-logs/common?page=3&type=%5B%222%22%5D&group=default',
+        `/usage-logs/common?page=3&type=%5B%222%22%5D&group=default${submitted ? '&submittedAt=1' : ''}`,
       ],
     }),
   })
@@ -124,7 +124,7 @@ afterEach(async () => {
   await i18next.changeLanguage('en')
 })
 
-it('applies the selected mobile date range directly and resets pagination while retaining filters', async () => {
+it('keeps the selected mobile date range as a draft until Search', async () => {
   const router = await renderMobileFilter()
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: /^\d{4}-\d{2}/ }))
@@ -135,6 +135,11 @@ it('applies the selected mobile date range directly and resets pagination while 
     target: { value: '2026-09-08T17:45' },
   })
   await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  expect(router.state.location.search).toMatchObject({ page: 3 })
+  expect(router.state.location.search).not.toHaveProperty('startTime')
+  await user.click(screen.getByRole('button', { name: 'Filter' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Filter' })
+  await user.click(within(dialog).getByRole('button', { name: 'Search' }))
   await waitFor(() =>
     expect(router.state.location.search).toMatchObject({
       page: 1,
@@ -155,6 +160,7 @@ it('applies mobile drawer filters only when Search is pressed', async () => {
     within(dialog).getByPlaceholderText('Model Name'),
     'gemini-3.7-flash'
   )
+  await user.click(screen.getByRole('option', { name: /gemini-3.7-flash/ }))
   expect(router.state.location.search).not.toHaveProperty('model')
   await user.click(within(dialog).getByRole('button', { name: 'Search' }))
   await waitFor(() =>
@@ -285,7 +291,7 @@ it('places the end action between Search and View on desktop', () => {
 })
 
 it('collapses only date and statistics while keeping the right-hand quick actions visible', async () => {
-  await renderMobileFilter()
+  await renderMobileFilter(true)
   const user = userEvent.setup()
   const date =
     screen
@@ -342,6 +348,32 @@ it.each([
       start: new Date(2026, 8, 1),
       end: new Date(2026, 8, 30, 23, 59, 59, 999),
     })
+  }
+)
+
+it.each([
+  ['Yesterday', new Date(2026, 8, 6), new Date(2026, 8, 6, 23, 59, 59, 999)],
+  [
+    'Previous Hour',
+    new Date(2026, 8, 6, 23),
+    new Date(2026, 8, 6, 23, 59, 59, 999),
+  ],
+  [
+    'Last 30 Minutes',
+    new Date(2026, 8, 6, 23, 50, 15),
+    new Date(2026, 8, 7, 0, 20, 15),
+  ],
+])(
+  'selects the expected local time window for %s',
+  async (label, start, end) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 8, 7, 0, 20, 15))
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(<CompactDateTimeRangePicker showRecentPresets onChange={onChange} />)
+    await user.click(screen.getByRole('button', { name: 'Date Range' }))
+    await user.click(screen.getByRole('button', { name: label }))
+    expect(onChange).toHaveBeenCalledWith({ start, end })
   }
 )
 

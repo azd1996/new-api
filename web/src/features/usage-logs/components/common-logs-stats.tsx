@@ -73,7 +73,9 @@ export function CommonLogsStats() {
 
   const { data: stats } = useQuery({
     queryKey: ['usage-logs-stats', isAdmin, searchParams],
-    enabled: deferred,
+    enabled: deferred && searchParams.submittedAt != null,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async () => {
       const params = buildApiParams({
         page: 1,
@@ -93,6 +95,8 @@ export function CommonLogsStats() {
     },
     placeholderData: (previousData) => previousData,
   })
+
+  if (searchParams.submittedAt == null) return null
 
   if (!stats) {
     return (
