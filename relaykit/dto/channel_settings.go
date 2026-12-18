@@ -124,10 +124,28 @@ type RetryRulePhaseCondition struct {
 // RetryRule is one four-phase retry-override rule. See ChannelSettings.RetryOverride.
 type RetryRule struct {
 	Description              string                   `json:"description,omitempty"`
-	Phase1RequestCondition   *RetryRulePhaseCondition `json:"phase1_request_condition,omitempty"`
+	Phase1RequestCondition   *RetryRulePhaseCondition `json:"phase1_request_conditions,omitempty"`
 	Phase2ResponseConditions *RetryRulePhaseCondition `json:"phase2_response_conditions,omitempty"`
 	Phase3RequestRewrite     []map[string]any         `json:"phase3_request_rewrite,omitempty"`
 	Phase4RetryAction        *RetryAction             `json:"phase4_retry_action,omitempty"`
+}
+
+// UnmarshalJSON accepts both phase1 spellings. A non-null plural block wins.
+// Only the plural key is emitted when marshaling.
+func (r *RetryRule) UnmarshalJSON(data []byte) error {
+	type ruleAlias RetryRule
+	var wire struct {
+		ruleAlias
+		LegacyPhase1 *RetryRulePhaseCondition `json:"phase1_request_condition"`
+	}
+	if err := kitutil.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.Phase1RequestCondition == nil {
+		wire.Phase1RequestCondition = wire.LegacyPhase1
+	}
+	*r = RetryRule(wire.ruleAlias)
+	return nil
 }
 
 // RetryAction is phase4 of a retry-override rule: what to do once a rule matches.

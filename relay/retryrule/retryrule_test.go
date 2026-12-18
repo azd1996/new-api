@@ -3,11 +3,43 @@ package retryrule
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPhase1JSONCompatibility(t *testing.T) {
+	const sonnet = `{"conditions":[{"path":"model","mode":"full","value":"claude-sonnet-5"}]}`
+	const singular = `"phase1_request_condition":` + sonnet
+	const plural = `"phase1_request_conditions":` + sonnet
+	const other = `"phase1_request_condition":{"conditions":[{"path":"model","mode":"full","value":"other"}]}`
+	const rest = `"phase2_response_conditions":{"conditions":[{"path":"status_code","mode":"gt","value":400}]},"phase4_retry_action":{"action":"return_error","status_code":429}`
+	for _, tc := range []struct{ name, fields string }{
+		{"singular", singular},
+		{"plural", plural},
+		{"plural first", plural + `,` + other},
+		{"plural last", other + `,` + plural},
+		{"null plural", singular + `,"phase1_request_conditions":null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rules []dto.RetryRule
+			require.NoError(t, common.UnmarshalJsonStr(`[{`+tc.fields+`,`+rest+`}]`, &rules))
+			req := map[string]any{"model": "claude-sonnet-5"}
+			resp := ResponseContext(503, "busy", "claude")
+			got := CollectRewrites(rules, req, resp)
+			assert.Equal(t, ActionReturnError, got.Action)
+			assert.Equal(t, 429, got.ReturnStatus)
+			assert.False(t, CollectRewrites(rules, req, ResponseContext(400, "", "claude")).Matched)
+			assert.False(t, CollectRewrites(rules, map[string]any{"model": "other"}, resp).Matched)
+
+			saved, err := common.Marshal(rules)
+			require.NoError(t, err)
+			assert.JSONEq(t, `[{`+plural+`,`+rest+`}]`, string(saved))
+		})
+	}
+}
 
 func cond(path, mode string, value any) map[string]any {
 	return map[string]any{"path": path, "mode": mode, "value": value}
