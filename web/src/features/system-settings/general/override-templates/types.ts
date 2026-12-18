@@ -24,6 +24,7 @@ For commercial licensing, please contact support@quantumnous.com
 // UI-only field used for table row keys and is stripped before saving.
 export interface OverrideTemplateItem {
   id?: number
+  savedName?: string
   name: string
   description?: string
   content: string
