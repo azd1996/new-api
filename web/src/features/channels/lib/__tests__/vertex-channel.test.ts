@@ -34,6 +34,7 @@ function vertexAPIKeyForm(
 ): ChannelFormValues {
   return {
     ...CHANNEL_FORM_DEFAULT_VALUES,
+    stat_group_ratio: '1',
     name: 'Vertex AI',
     type: CHANNEL_TYPE_VERTEX_AI,
     key: 'test-key',

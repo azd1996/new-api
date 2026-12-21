@@ -44,6 +44,7 @@ import { getChannelTypeIcon, getKeyPromptForType } from '../channel-utils'
 function newAPIForm(baseUrl: string) {
   return {
     ...CHANNEL_FORM_DEFAULT_VALUES,
+    stat_group_ratio: '1',
     name: 'New API upstream',
     type: CHANNEL_TYPE_NEW_API,
     base_url: baseUrl,

@@ -145,6 +145,7 @@ beforeEach(() => {
     models: 'custom-model',
     group: 'default',
     base_url: 'https://saved.example',
+    setting: '{"stat_group_ratio":1}',
   })
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -158,6 +159,9 @@ beforeEach(() => {
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     if (url === '/api/channel/42') {
       return { data: { success: true, data: editingChannel } }
+    }
+    if (url === '/api/channel') {
+      return { data: { success: true, data: { items: [] } } }
     }
     if (url === '/api/channel/fetch_models/42') {
       return { data: { success: true, data: ['upstream-model'] } }
@@ -203,6 +207,16 @@ afterEach(() => {
     value: 1024,
   })
 })
+
+async function fillStatisticsGroupRatio(
+  user: ReturnType<typeof userEvent.setup>
+) {
+  await user.click(screen.getByRole('tab', { name: /Other Settings/ }))
+  await user.type(
+    screen.getByRole('spinbutton', { name: /Statistics Group Ratio/ }),
+    '1'
+  )
+}
 
 // Editing opens the sheet on the left, so the sheet spans x = 0..900 and the
 // free space for the floating panel is on its right.
@@ -443,6 +457,7 @@ test('selecting a plugin opens a prefilled channel and creates its explicit bind
   fireEvent.change(screen.getByLabelText('API Key *'), {
     target: { value: 'channel-secret' },
   })
+  await fillStatisticsGroupRatio(user)
   await user.click(screen.getByRole('button', { name: 'Create Channel' }))
   await waitFor(() => expect(post).toHaveBeenCalled())
   const [url, payload] = post.mock.calls[0]
@@ -569,7 +584,7 @@ test('submitting a missing plugin address focuses its field without leaving crea
   fireEvent.change(screen.getByLabelText('API Key *'), {
     target: { value: 'test-key' },
   })
-  await user.click(screen.getByRole('tab', { name: /Other Settings/ }))
+  await fillStatisticsGroupRatio(user)
   await user.click(screen.getByRole('button', { name: 'Create Channel' }))
   await waitFor(() =>
     expect(
@@ -660,6 +675,7 @@ test('creating a migrated provider uses its plugin binding instead of the legacy
   fireEvent.change(screen.getByLabelText('API Key *'), {
     target: { value: 'test-key' },
   })
+  await fillStatisticsGroupRatio(user)
   await user.click(screen.getByRole('button', { name: 'Create Channel' }))
   await waitFor(() =>
     expect(post).toHaveBeenCalledWith(
@@ -773,6 +789,7 @@ test.each(['create', 'edit'])(
       'true'
     )
     await user.keyboard('{Escape}')
+    if (mode === 'create') await fillStatisticsGroupRatio(user)
     const submitLabel = mode === 'create' ? 'Create Channel' : 'Update Channel'
     await user.click(screen.getByRole('button', { name: submitLabel }))
     if (mode === 'create') {
@@ -973,6 +990,7 @@ test('loading a replacement plugin preserves an already selected legacy creation
   expect(screen.getByLabelText('API Key *')).toHaveValue('draft-key')
   expect(screen.getByLabelText(/Base URL/)).toHaveValue('https://draft.example')
   expect(screen.getByRole('button', { name: 'draft-model' })).toBeVisible()
+  await fillStatisticsGroupRatio(user)
   await user.click(screen.getByRole('button', { name: 'Create Channel' }))
   await waitFor(() =>
     expect(post).toHaveBeenCalledWith(
@@ -1000,6 +1018,7 @@ test('an invalid setting in another category is revealed and focused on submissi
   fireEvent.change(screen.getByLabelText('Proxy Address'), {
     target: { value: 'invalid-proxy' },
   })
+  await fillStatisticsGroupRatio(user)
   await user.click(screen.getByRole('tab', { name: /Connection & Models/ }))
   await user.click(screen.getByRole('button', { name: 'Create Channel' }))
   await waitFor(() =>
@@ -1030,6 +1049,7 @@ test.each([
   fireEvent.change(screen.getByLabelText('API Key *'), {
     target: { value: 'first-key\nsecond-key' },
   })
+  await fillStatisticsGroupRatio(user)
   await user.click(screen.getByRole('button', { name: 'Create Channel' }))
   await waitFor(() =>
     expect(post).toHaveBeenCalledWith(
@@ -1057,6 +1077,7 @@ test('a failed creation keeps its draft and prevents duplicate submission while 
   fireEvent.change(screen.getByLabelText('API Key *'), {
     target: { value: 'keep-secret' },
   })
+  await fillStatisticsGroupRatio(user)
   await user.click(screen.getByRole('button', { name: 'Create Channel' }))
   expect(screen.getByRole('button', { name: 'Create Channel' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Create Channel' }))
@@ -1070,6 +1091,7 @@ test('a failed creation keeps its draft and prevents duplicate submission while 
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Create Channel' })).toBeEnabled()
   )
+  await user.click(screen.getByRole('tab', { name: /Connection & Models/ }))
   expect(screen.getByLabelText('API Key *')).toHaveValue('keep-secret')
   expect(screen.getByLabelText('Name *')).toHaveValue('Video A')
 })
@@ -1142,6 +1164,7 @@ test('model discovery reports failures inline and allows an empty result to fall
 
 test('quick options and detailed settings share changes across tabs and save the same configuration', async () => {
   editingChannel.setting = JSON.stringify({
+    stat_group_ratio: 1,
     pass_through_body_enabled: true,
     responses_websocket_enabled: true,
   })
@@ -1379,6 +1402,7 @@ test('editing opens the shared configuration and omits an unchanged key on updat
     balance_updated_time: 0,
     models: 'custom-model',
     group: 'default',
+    setting: '{"stat_group_ratio":1}',
   })
   const originalGet = vi.mocked(api.get).getMockImplementation()
   vi.mocked(api.get).mockImplementation(async (url, config) => {
@@ -1499,7 +1523,7 @@ test('an unavailable plugin keeps its identifier and binding when other fields a
   editingChannel = {
     ...editingChannel,
     type: 61,
-    setting: '{"task_plugin_key":"removed-plugin"}',
+    setting: '{"task_plugin_key":"removed-plugin","stat_group_ratio":1}',
   }
   const put = vi
     .spyOn(api, 'put')
@@ -1539,7 +1563,7 @@ test('a failed detail request blocks updating until retry loads the saved channe
 })
 
 test('restoring routing defaults clears the configured indicator for both the block and category', async () => {
-  editingChannel = { ...editingChannel, auto_ban: 0 }
+  editingChannel = { ...editingChannel, auto_ban: 0, setting: '{}' }
   const user = userEvent.setup()
   render(<ConfigurationHarness currentRow={editingChannel} />)
   await screen.findByDisplayValue('Existing channel')
@@ -1728,6 +1752,7 @@ test('a saved upstream TLS verification skip marks Other Settings and turning it
   await user.click(toggle)
   expect(toggle).not.toBeChecked()
   expect(otherTab).not.toHaveAccessibleName(/Configured/)
+  await fillStatisticsGroupRatio(user)
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))
   await waitFor(() => expect(put).toHaveBeenCalled())
   const payload = put.mock.calls[0]?.[1] as { setting: string }
@@ -1787,9 +1812,7 @@ test('an invalid edit switches categories and replaces configured styling with t
       within(block).queryByRole('img', { name: 'Error' })
     ).not.toBeInTheDocument()
   )
-  expect(
-    within(block).queryByRole('img', { name: 'Configured' })
-  ).not.toBeInTheDocument()
+  expect(within(block).getByRole('img', { name: 'Configured' })).toBeVisible()
 })
 
 test('ordinary edits discover models with saved settings and keep removed draft models available for reselection', async () => {
@@ -2931,7 +2954,10 @@ test('a New API channel binds upstream task plugins and publishes their models',
     type: 60,
     base_url: 'https://gateway.example',
     models: 'gpt-5',
-    setting: JSON.stringify({ task_extend_plugin_keys: ['video-a'] }),
+    setting: JSON.stringify({
+      stat_group_ratio: 1,
+      task_extend_plugin_keys: ['video-a'],
+    }),
   })
   const originalGet = vi.mocked(api.get).getMockImplementation()
   vi.mocked(api.get).mockImplementation(async (url, config) => {

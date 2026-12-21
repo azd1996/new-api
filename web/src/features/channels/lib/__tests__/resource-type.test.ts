@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 
+import { channelSchema } from '../../types'
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
   channelFormSchema,
@@ -7,11 +8,11 @@ import {
   transformFormDataToCreatePayload,
   transformFormDataToUpdatePayload,
 } from '../channel-form'
-import { channelSchema } from '../../types'
 
 test('selected resource type is retained when loading and saving a channel', () => {
   const form = channelFormSchema.parse({
     ...CHANNEL_FORM_DEFAULT_VALUES,
+    stat_group_ratio: '1',
     name: 'Claude',
     type: 14,
     key: 'test-key',
@@ -38,6 +39,7 @@ test('selected resource type is retained when loading and saving a channel', () 
 test('clearing a channel resource type sends an explicit null update', () => {
   const form = channelFormSchema.parse({
     ...CHANNEL_FORM_DEFAULT_VALUES,
+    stat_group_ratio: '1',
     name: 'Claude',
     type: 14,
     key: '',

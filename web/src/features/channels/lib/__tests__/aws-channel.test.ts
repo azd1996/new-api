@@ -31,6 +31,7 @@ test.each(['invoke_model', 'mantle'] as const)(
   (apiType) => {
     const form = channelFormSchema.parse({
       ...CHANNEL_FORM_DEFAULT_VALUES,
+      stat_group_ratio: '1',
       name: 'AWS',
       type: 33,
       key: 'key|us-east-1',
@@ -63,6 +64,7 @@ test.each(['invoke_model', 'mantle'] as const)(
 test('changing an AWS channel to another provider removes the AWS interface setting', () => {
   const form = channelFormSchema.parse({
     ...CHANNEL_FORM_DEFAULT_VALUES,
+    stat_group_ratio: '1',
     name: 'Claude',
     type: 14,
     key: 'test-key',
