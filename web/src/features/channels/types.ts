@@ -121,6 +121,11 @@ export interface ChannelSettings {
 export type ProxyRoutingMode = 'priority' | 'ttft' | 'equal'
 
 export interface ChannelOtherSettings {
+  upstream_response_header_rules?: Array<{
+    endpoint: 'messages' | 'chat_completions' | 'responses'
+    mode: 'stream' | 'non_stream' | 'both'
+    headers: string[]
+  }>
   azure_responses_version?: string
   vertex_key_type?: 'json' | 'api_key'
   vertex_project_id?: string

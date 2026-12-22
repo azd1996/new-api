@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -105,7 +104,6 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					sessionIdentityColumnFound := false
 					changedAtColumnFound := false
 					errorStatusColumnFound := false
-					upstreamResponseHeaderRulesColumnFound := false
 					for _, column := range columns {
 						switch column.Name() {
 						case "claude_cache_optimization_json", "session_identity_json":
@@ -117,9 +115,6 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 						case "error_status_override_json":
 							errorStatusColumnFound = true
 							assert.Equal(t, "text", strings.ToLower(column.DatabaseTypeName()))
-						case "upstream_response_header_rules_json":
-							upstreamResponseHeaderRulesColumnFound = true
-							assert.Equal(t, "text", strings.ToLower(column.DatabaseTypeName()))
 						case "claude_cache_optimization_changed_at_json":
 							changedAtColumnFound = true
 							assert.Equal(t, "text", strings.ToLower(column.DatabaseTypeName()))
@@ -129,11 +124,11 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					require.True(t, sessionIdentityColumnFound, "session identity must be stored in a real TEXT column")
 					require.True(t, changedAtColumnFound, "change timestamps must be stored in a real TEXT column")
 					require.True(t, errorStatusColumnFound, "error status override must be stored in a real TEXT column")
-					require.True(t, upstreamResponseHeaderRulesColumnFound, "response header rules must be stored in a real TEXT column")
 					configured := &Customer{
 						CustomerId: "configured-customer", Name: "Configured",
-						RejectRectification: common.GetPointer(true),
-						PrefixDiscountMap:   map[string]float64{"claude": 0.9},
+						RejectRectification:               common.GetPointer(true),
+						EnableUpstreamResponseHeaderCheck: true,
+						PrefixDiscountMap:                 map[string]float64{"claude": 0.9},
 						ClaudeCacheOptimization: &CustomerClaudeCacheOptimization{
 							ForceExtendedTTL: CustomerClaudeCacheOptimizationRule{
 								Enabled: true, ModelPrefixes: []string{"claude-sonnet"},
@@ -156,10 +151,6 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 							OnEmpty:                     common.SessionIdentityOnEmptyLegacy,
 							DisableFirstMessageFallback: true,
 						},
-						UpstreamResponseHeaderRules: []UpstreamResponseHeaderRule{{
-							Endpoint: "responses", ChannelType: constant.ChannelTypeAzure, Mode: "both",
-							Headers: []string{"APIM-Request-ID", "x-ms-request-id"},
-						}},
 					}
 					require.NoError(t, configured.Insert())
 					recorder.reset()
@@ -174,6 +165,7 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					assert.Nil(t, old.ClaudeCacheOptimizationChangedAt)
 					assert.Nil(t, old.SessionIdentity)
 					assert.Nil(t, old.ErrorStatusOverride)
+					assert.False(t, old.EnableUpstreamResponseHeaderCheck)
 					assert.Nil(t, GetCustomerClaudeCacheOptimizationChangedAt(legacy.CustomerId), "legacy rows have no change timestamps")
 					if old.RejectRectification != nil {
 						assert.False(t, *old.RejectRectification, "legacy rows must default to accepting rectification")
@@ -191,7 +183,8 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					assert.Contains(t, changedAt, common.AdjustmentTokenFallbackCacheBreakpoint)
 					assert.NotContains(t, changedAt, common.AdjustmentTokenFixVolatileBreakpoint, "disabled rules have no timestamp")
 					assert.Equal(t, configured.SessionIdentity, stored.SessionIdentity)
-					assert.Equal(t, []string{"apim-request-id", "x-ms-request-id"}, stored.UpstreamResponseHeaderRules[0].Headers)
+					assert.True(t, stored.EnableUpstreamResponseHeaderCheck)
+					assert.True(t, CustomerUpstreamResponseHeaderCheckEnabled(configured.CustomerId))
 					require.NotNil(t, stored.RejectRectification)
 					assert.True(t, *stored.RejectRectification)
 					assert.True(t, CustomerRejectsRectification(configured.CustomerId))
@@ -207,6 +200,12 @@ func TestCustomerClaudeCacheOptimizationMigration(t *testing.T) {
 					assert.Error(t, db.Create(&Customer{CustomerId: legacy.CustomerId}).Error, "customer ID must stay unique")
 					assert.Error(t, db.Create(&Customer{Id: legacy.Id, CustomerId: "duplicate-primary-key"}).Error)
 					t.Run("config_crud", TestCustomerClaudeCacheOptimizationPersistence)
+					stored.EnableUpstreamResponseHeaderCheck = false
+					require.NoError(t, stored.Update())
+					stored, err = GetCustomerById(configured.Id)
+					require.NoError(t, err)
+					assert.False(t, stored.EnableUpstreamResponseHeaderCheck)
+					assert.False(t, CustomerUpstreamResponseHeaderCheckEnabled(configured.CustomerId))
 					require.NoError(t, DeleteCustomerById(configured.Id))
 					var count int64
 					require.NoError(t, db.Model(&Customer{}).Where("id = ?", configured.Id).Count(&count).Error)
@@ -556,29 +555,4 @@ func TestCustomerSessionRoutingModelPrefixResolution(t *testing.T) {
 	assert.False(t, CustomerSessionRoutingEnabledForModel(customer.CustomerId, "claude-sonnet-4"))
 	assert.False(t, CustomerSessionRoutingEnabledForModel(customer.CustomerId, "gpt-4o"))
 	assert.False(t, CustomerSessionRoutingEnabledForModel(customer.CustomerId, "gemini-2.5"))
-}
-
-func TestCustomerUpstreamResponseHeaderRules(t *testing.T) {
-	require.NoError(t, DB.AutoMigrate(&Customer{}))
-	customer := &Customer{
-		CustomerId: "upstream-response-header-test",
-		UpstreamResponseHeaderRules: []UpstreamResponseHeaderRule{{
-			Endpoint: "responses", ChannelType: constant.ChannelTypeAzure, Mode: "both",
-			Headers: []string{"APIM-Request-ID", "x-ms-request-id"},
-		}},
-	}
-	require.NoError(t, customer.Insert())
-	t.Cleanup(func() { require.NoError(t, DeleteCustomerById(customer.Id)) })
-
-	assert.Equal(t, []string{"apim-request-id", "x-ms-request-id"},
-		CustomerUpstreamResponseHeaderNames(customer.CustomerId, "responses", constant.ChannelTypeAzure, true))
-	assert.Equal(t, []string{"apim-request-id", "x-ms-request-id"},
-		CustomerUpstreamResponseHeaderNames(customer.CustomerId, "responses", constant.ChannelTypeAzure, false))
-	assert.Empty(t, CustomerUpstreamResponseHeaderNames(customer.CustomerId, "messages", constant.ChannelTypeAzure, false))
-	assert.Empty(t, CustomerUpstreamResponseHeaderNames(customer.CustomerId, "responses", constant.ChannelTypeAws, false))
-
-	legacy := &Customer{Id: customer.Id, CustomerId: customer.CustomerId, Name: "legacy update"}
-	require.NoError(t, legacy.Update())
-	assert.Equal(t, []string{"apim-request-id", "x-ms-request-id"},
-		CustomerUpstreamResponseHeaderNames(customer.CustomerId, "responses", constant.ChannelTypeAzure, false))
 }

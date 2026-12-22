@@ -14,13 +14,27 @@ type UpstreamResponseHeaderResult struct {
 // BeginUpstreamResponseHeaderDetection starts with unavailable results, even
 // if the attempt never receives a response.
 func (info *RelayInfo) BeginUpstreamResponseHeaderDetection(names []string) {
+	info.BeginUpstreamResponseHeaderDetectionForScopes(names, false)
+}
+
+func (info *RelayInfo) BeginUpstreamResponseHeaderDetectionForScopes(names []string, customerEnabled bool) {
 	if len(names) == 0 {
 		info.UpstreamResponseHeaders = nil
+		info.CustomerUpstreamResponseHeaders = nil
 		return
 	}
 	info.UpstreamResponseHeaders = make(map[string]UpstreamResponseHeaderResult, len(names))
+	if customerEnabled {
+		info.CustomerUpstreamResponseHeaders = make(map[string]UpstreamResponseHeaderResult, len(names))
+	} else {
+		info.CustomerUpstreamResponseHeaders = nil
+	}
 	for _, name := range names {
-		info.UpstreamResponseHeaders[name] = UpstreamResponseHeaderResult{Status: "unavailable"}
+		result := UpstreamResponseHeaderResult{Status: "unavailable"}
+		info.UpstreamResponseHeaders[name] = result
+		if customerEnabled {
+			info.CustomerUpstreamResponseHeaders[name] = result
+		}
 	}
 }
 
@@ -49,6 +63,9 @@ func (info *RelayInfo) CaptureUpstreamResponseHeaders(resp *http.Response) {
 			}
 		}
 		info.UpstreamResponseHeaders[name] = result
+		if _, enabled := info.CustomerUpstreamResponseHeaders[name]; enabled {
+			info.CustomerUpstreamResponseHeaders[name] = result
+		}
 	}
 }
 
@@ -74,4 +91,7 @@ func (info *RelayInfo) CaptureUpstreamResponseHeaderValue(name, value string) {
 		result.Values = append(result.Values, value)
 	}
 	info.UpstreamResponseHeaders[name] = result
+	if _, enabled := info.CustomerUpstreamResponseHeaders[name]; enabled {
+		info.CustomerUpstreamResponseHeaders[name] = result
+	}
 }

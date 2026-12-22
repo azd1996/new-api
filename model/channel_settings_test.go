@@ -50,6 +50,24 @@ func TestChannelValidateSettingsRejectsInvalidHTTPTransport(t *testing.T) {
 	}
 }
 
+func TestChannelUpstreamResponseHeaderRules(t *testing.T) {
+	channel := &Channel{OtherSettings: `{"upstream_response_header_rules":[
+		{"endpoint":" Responses ","mode":" BOTH ","headers":[" X-Request-Id "]},
+		{"endpoint":"responses","mode":"stream","headers":["x-request-id","x-stream-id"]},
+		{"endpoint":"messages","mode":"non_stream","headers":["x-message-id"]}
+	]}`}
+	require.NoError(t, channel.ValidateSettings())
+	rules := channel.GetOtherSettings().UpstreamResponseHeaderRules
+	assert.Equal(t, []string{"x-request-id", "x-stream-id"}, ChannelUpstreamResponseHeaderNames(rules, "responses", true))
+	assert.Equal(t, []string{"x-request-id"}, ChannelUpstreamResponseHeaderNames(rules, "responses", false))
+	assert.Equal(t, []string{"x-message-id"}, ChannelUpstreamResponseHeaderNames(rules, "messages", false))
+	assert.Empty(t, ChannelUpstreamResponseHeaderNames(rules, "messages", true))
+
+	channel.OtherSettings = `{"upstream_response_header_rules":[{"endpoint":"responses","mode":"both","headers":[" Set-Cookie "]}]}`
+	require.ErrorContains(t, channel.ValidateSettings(), "sensitive upstream response header")
+	assert.Empty(t, ChannelUpstreamResponseHeaderNames(channel.GetOtherSettings().UpstreamResponseHeaderRules, "responses", true))
+}
+
 func TestChannelValidateSettingsNormalizesProxyRoutingMode(t *testing.T) {
 	tests := []struct {
 		name        string

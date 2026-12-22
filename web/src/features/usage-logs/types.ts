@@ -267,6 +267,14 @@ export interface LogOtherData {
       string,
       { status: 'received' | 'missing' | 'unavailable'; values?: string[] }
     >
+    channel_upstream_response_headers?: Record<
+      string,
+      { status: 'received' | 'missing' | 'unavailable'; values?: string[] }
+    >
+    customer_upstream_response_headers?: Record<
+      string,
+      { status: 'received' | 'missing' | 'unavailable'; values?: string[] }
+    >
   }
   // Legacy (pre-column) downstream trace-tag storage: older app versions wrote
   // these at the top level of `other`; read as a fallback for old logs.

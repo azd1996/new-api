@@ -116,38 +116,9 @@ func GetCustomerLogHeaders(customerID string) []string {
 	return nil
 }
 
-// GetCustomerUpstreamResponseHeaderRules returns a deep-enough copy for the
-// mutable nested header slices.
-func GetCustomerUpstreamResponseHeaderRules(customerID string) []UpstreamResponseHeaderRule {
+func CustomerUpstreamResponseHeaderCheckEnabled(customerID string) bool {
 	customer, ok := getCachedCustomer(customerID)
-	if !ok {
-		return nil
-	}
-	rules := make([]UpstreamResponseHeaderRule, len(customer.UpstreamResponseHeaderRules))
-	for i, rule := range customer.UpstreamResponseHeaderRules {
-		rules[i] = rule
-		rules[i].Headers = slices.Clone(rule.Headers)
-	}
-	return rules
-}
-
-func CustomerUpstreamResponseHeaderNames(customerID, endpoint string, channelType int, stream bool) []string {
-	rules := GetCustomerUpstreamResponseHeaderRules(customerID)
-	var names []string
-	for _, rule := range rules {
-		if rule.Endpoint != endpoint || rule.ChannelType != channelType {
-			continue
-		}
-		if rule.Mode != "both" && (rule.Mode == "stream") != stream {
-			continue
-		}
-		for _, name := range rule.Headers {
-			if !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	return names
+	return ok && customer.EnableUpstreamResponseHeaderCheck
 }
 
 // CustomerRejectsRectification reports whether the customer has opted out of

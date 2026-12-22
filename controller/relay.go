@@ -222,6 +222,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.PerformanceOutputTokens = 0
 		relayInfo.RetryIndex = retryParam.GetRetry()
 		relayInfo.UpstreamResponseHeaders = nil
+		relayInfo.CustomerUpstreamResponseHeaders = nil
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
@@ -230,8 +231,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		service.AppendUsedChannel(c, channel.Id)
 		if headerDetectionEndpoint != "" {
-			names := model.CustomerUpstreamResponseHeaderNames(customerID, headerDetectionEndpoint, channel.Type, originalStream)
-			relayInfo.BeginUpstreamResponseHeaderDetection(names)
+			settings, _ := common.GetContextKeyType[dto.ChannelOtherSettings](c, constant.ContextKeyChannelOtherSetting)
+			names := model.ChannelUpstreamResponseHeaderNames(settings.UpstreamResponseHeaderRules, headerDetectionEndpoint, originalStream)
+			if len(names) != 0 {
+				relayInfo.BeginUpstreamResponseHeaderDetectionForScopes(names, model.CustomerUpstreamResponseHeaderCheckEnabled(customerID))
+			}
 		}
 		// A soft pin from a previous iteration's retry-override is single-use: it was
 		// just consumed by getChannel above, so clear it before the next attempt.

@@ -102,14 +102,7 @@ export function getCustomerFormSchema(t: TFunction) {
     session_identity: sessionIdentity.nullable(),
     error_status_override: errorStatusOverride,
     log_headers: z.string(),
-    upstream_response_header_rules: z.array(
-      z.object({
-        endpoint: z.enum(['messages', 'chat_completions', 'responses']),
-        channel_type: z.number().int().positive(),
-        mode: z.enum(['stream', 'non_stream', 'both']),
-        headers: z.string(),
-      })
-    ),
+    enable_upstream_response_header_check: z.boolean(),
     session_routing_model_prefixes: z.record(z.string(), z.boolean()),
   })
 }
@@ -137,7 +130,7 @@ export const CUSTOMER_FORM_DEFAULT_VALUES: CustomerFormValues = {
     model_prefixes: '',
   },
   log_headers: '',
-  upstream_response_header_rules: [],
+  enable_upstream_response_header_check: false,
   session_routing_model_prefixes: {},
 }
 
@@ -151,7 +144,6 @@ export const CUSTOMER_FORM_DEFAULT_VALUES: CustomerFormValues = {
  */
 export function transformFormDataToPayload(
   data: CustomerFormValues,
-  responseHeaderRulesChanged = false
 ): CustomerFormData {
   const prefixDiscounts: Record<string, number> = {}
   for (const row of data.prefix_discounts) {
@@ -218,22 +210,8 @@ export function transformFormDataToPayload(
       model_prefixes: modelPrefixes,
     },
     log_headers: logHeaders,
-    ...(responseHeaderRulesChanged
-      ? {
-          upstream_response_header_rules:
-            data.upstream_response_header_rules.map((rule) => ({
-              ...rule,
-              headers: [
-                ...new Set(
-                  rule.headers
-                    .split('\n')
-                    .map((name) => name.trim().toLowerCase())
-                    .filter((name) => name !== '')
-                ),
-              ],
-            })),
-        }
-      : {}),
+    enable_upstream_response_header_check:
+      data.enable_upstream_response_header_check,
     session_routing_model_prefixes: data.session_routing_model_prefixes,
   }
 }
@@ -270,12 +248,8 @@ export function transformCustomerToFormDefaults(
       ).join('\n'),
     },
     log_headers: (customer.log_headers ?? []).join('\n'),
-    upstream_response_header_rules: (
-      customer.upstream_response_header_rules ?? []
-    ).map((rule) => ({
-      ...rule,
-      headers: rule.headers.join('\n'),
-    })),
+    enable_upstream_response_header_check:
+      customer.enable_upstream_response_header_check ?? false,
     session_routing_model_prefixes:
       customer.session_routing_model_prefixes ?? {},
   }

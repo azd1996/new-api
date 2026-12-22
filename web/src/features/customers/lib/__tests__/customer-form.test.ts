@@ -26,7 +26,7 @@ import {
 } from '../customer-form'
 
 describe('customer log headers form field', () => {
-  it('omits untouched upstream response header rules and clears edited rules', () => {
+  it('loads the customer response-header switch and submits explicit changes', () => {
     const customer = {
       id: 1,
       customer_id: 'customer-a',
@@ -36,52 +36,23 @@ describe('customer log headers form field', () => {
       created_time: 0,
       updated_time: 0,
       reject_rectification: false,
-      upstream_response_header_rules: [
-        {
-          endpoint: 'responses',
-          channel_type: 1,
-          mode: 'both',
-          headers: ['X-Request-Id'],
-        },
-      ],
+      enable_upstream_response_header_check: true,
     } satisfies Customer
     const formValues = transformCustomerToFormDefaults(customer)
 
-    expect(transformFormDataToPayload(formValues)).not.toHaveProperty(
-      'upstream_response_header_rules'
-    )
+    expect(transformFormDataToPayload(formValues).enable_upstream_response_header_check).toBe(true)
     expect(
-      transformFormDataToPayload(
-        { ...formValues, upstream_response_header_rules: [] },
-        true
-      ).upstream_response_header_rules
-    ).toEqual([])
-  })
-
-  it('normalizes multiple response header names when rules are edited', () => {
-    const payload = transformFormDataToPayload(
-      {
-        ...CUSTOMER_FORM_DEFAULT_VALUES,
-        upstream_response_header_rules: [
-          {
-            endpoint: 'chat_completions',
-            channel_type: 2,
-            mode: 'stream',
-            headers: ' X-Request-Id\nx-request-id\nx-rate-limit ',
-          },
-        ],
-      },
-      true
-    )
-
-    expect(payload.upstream_response_header_rules).toEqual([
-      {
-        endpoint: 'chat_completions',
-        channel_type: 2,
-        mode: 'stream',
-        headers: ['x-request-id', 'x-rate-limit'],
-      },
-    ])
+      transformFormDataToPayload({
+        ...formValues,
+        enable_upstream_response_header_check: false,
+      }).enable_upstream_response_header_check
+    ).toBe(false)
+    expect(
+      transformCustomerToFormDefaults({
+        ...customer,
+        enable_upstream_response_header_check: undefined,
+      }).enable_upstream_response_header_check
+    ).toBe(false)
   })
 
   it('lowercases, trims and deduplicates header names on submit', () => {

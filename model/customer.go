@@ -50,16 +50,12 @@ type Customer struct {
 	// LogHeaders names downstream request headers whose values are recorded in
 	// usage and error logs. A nil slice means "not configured" (legacy
 	// clients omit the field); an empty non-nil slice clears the setting.
-	LogHeaders                      []string `json:"log_headers,omitempty" gorm:"-"`
-	UpstreamResponseHeaderRulesJSON string   `json:"-" gorm:"column:upstream_response_header_rules_json;type:text"`
-	// UpstreamResponseHeaderRules names response headers to detect per
-	// endpoint/channel/mode. A nil slice preserves the setting on update; an
-	// explicit empty slice clears it.
-	UpstreamResponseHeaderRules     []UpstreamResponseHeaderRule `json:"upstream_response_header_rules,omitempty" gorm:"-"`
-	SessionRoutingModelPrefixesJSON string                       `json:"-" gorm:"column:session_routing_model_prefixes_json;type:text"`
-	SessionRoutingModelPrefixes     map[string]bool              `json:"session_routing_model_prefixes" gorm:"-"`
-	ErrorStatusOverrideJSON         string                       `json:"-" gorm:"column:error_status_override_json;type:text"`
-	ErrorStatusOverride             *CustomerErrorStatusOverride `json:"error_status_override" gorm:"-"`
+	LogHeaders                        []string                     `json:"log_headers,omitempty" gorm:"-"`
+	EnableUpstreamResponseHeaderCheck bool                         `json:"enable_upstream_response_header_check"`
+	SessionRoutingModelPrefixesJSON   string                       `json:"-" gorm:"column:session_routing_model_prefixes_json;type:text"`
+	SessionRoutingModelPrefixes       map[string]bool              `json:"session_routing_model_prefixes" gorm:"-"`
+	ErrorStatusOverrideJSON           string                       `json:"-" gorm:"column:error_status_override_json;type:text"`
+	ErrorStatusOverride               *CustomerErrorStatusOverride `json:"error_status_override" gorm:"-"`
 }
 
 // CustomerErrorStatusOverride masks the HTTP status code a customer sees for
@@ -249,20 +245,6 @@ func (c *Customer) hydrate() {
 			c.LogHeaders = normalizeLogRequestHeaderNames(headers)
 		}
 	}
-	c.UpstreamResponseHeaderRules = nil
-	if strings.TrimSpace(c.UpstreamResponseHeaderRulesJSON) != "" {
-		var rules []UpstreamResponseHeaderRule
-		if err := common.UnmarshalJsonStr(c.UpstreamResponseHeaderRulesJSON, &rules); err != nil {
-			common.SysError("failed to parse customer upstream response header rules: " + err.Error())
-		} else {
-			_, normalized, err := serializeUpstreamResponseHeaderRules(rules)
-			if err != nil {
-				common.SysError("failed to normalize customer upstream response header rules: " + err.Error())
-			} else {
-				c.UpstreamResponseHeaderRules = normalized
-			}
-		}
-	}
 	c.SessionRoutingModelPrefixes = map[string]bool{}
 	if strings.TrimSpace(c.SessionRoutingModelPrefixesJSON) != "" {
 		var raw map[string]bool
@@ -340,14 +322,6 @@ func (c *Customer) serialize() error {
 			}
 			c.LogHeadersJSON = string(b)
 		}
-	}
-	if c.UpstreamResponseHeaderRules != nil || c.UpstreamResponseHeaderRulesJSON == "" {
-		data, rules, err := serializeUpstreamResponseHeaderRules(c.UpstreamResponseHeaderRules)
-		if err != nil {
-			return err
-		}
-		c.UpstreamResponseHeaderRules = rules
-		c.UpstreamResponseHeaderRulesJSON = data
 	}
 	clean := map[string]float64{}
 	for prefix, d := range c.PrefixDiscountMap {
@@ -618,7 +592,7 @@ func (c *Customer) Update() error {
 	}
 	// Select the columns explicitly so clearing Name/Remark/discounts persists
 	// (GORM's Updates skips zero values otherwise).
-	columns := []string{"customer_id", "name", "remark", "default_discount", "prefix_discounts", "updated_time", "claude_cache_optimization_changed_at_json"}
+	columns := []string{"customer_id", "name", "remark", "default_discount", "prefix_discounts", "updated_time", "claude_cache_optimization_changed_at_json", "enable_upstream_response_header_check"}
 	// A nil opt-out is preserved so legacy clients that omit the field cannot
 	// silently re-enable rectification for a customer that opted out.
 	if c.RejectRectification != nil {
@@ -634,9 +608,6 @@ func (c *Customer) Update() error {
 	}
 	if c.LogHeaders != nil {
 		columns = append(columns, "log_headers_json")
-	}
-	if c.UpstreamResponseHeaderRules != nil {
-		columns = append(columns, "upstream_response_header_rules_json")
 	}
 	if c.SessionRoutingModelPrefixes != nil {
 		columns = append(columns, "session_routing_model_prefixes_json")

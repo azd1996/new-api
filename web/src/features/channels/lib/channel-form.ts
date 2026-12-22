@@ -279,6 +279,7 @@ export const channelFormSchema = z
       .string()
       .optional()
       .refine(isOptionalJsonObject, ERROR_MESSAGES.INVALID_JSON),
+    upstream_response_header_rules: z.string().optional(),
     advanced_custom: z.string().optional(),
     other: z.string().optional(),
     // Multi-key options (not sent to backend directly)
@@ -515,6 +516,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   param_override: '',
   header_override: '',
   settings: '{}',
+  upstream_response_header_rules: '[]',
   other: '',
   multi_key_mode: 'single',
   multi_key_type: 'random',
@@ -692,6 +694,7 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
   let advancedCustom = ''
+  let upstreamResponseHeaderRules = '[]'
 
   if (channel.settings) {
     try {
@@ -723,6 +726,13 @@ export function transformChannelToFormDefaults(
       if (parsed.advanced_custom) {
         advancedCustom = stringifyAdvancedCustomConfig(parsed.advanced_custom)
       }
+      if (Array.isArray(parsed.upstream_response_header_rules)) {
+        upstreamResponseHeaderRules = JSON.stringify(
+          parsed.upstream_response_header_rules,
+          null,
+          2
+        )
+      }
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error('Failed to parse channel settings:', error)
@@ -751,6 +761,7 @@ export function transformChannelToFormDefaults(
     param_override: channel.param_override || '',
     header_override: channel.header_override || '',
     settings: channel.settings || '{}',
+    upstream_response_header_rules: upstreamResponseHeaderRules,
     other: channel.other || '',
     multi_key_mode: 'single',
     multi_key_type: channel.channel_info.multi_key_mode || 'random',
@@ -1052,6 +1063,15 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     }
   } else if ('advanced_custom' in settingsObj) {
     delete settingsObj.advanced_custom
+  }
+
+  try {
+    const rules = JSON.parse(formData.upstream_response_header_rules || '[]')
+    settingsObj.upstream_response_header_rules = Array.isArray(rules)
+      ? rules
+      : []
+  } catch {
+    settingsObj.upstream_response_header_rules = []
   }
 
   return JSON.stringify(settingsObj)

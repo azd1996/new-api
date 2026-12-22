@@ -602,9 +602,13 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const showAdminIp =
     !!props.log.ip && (showTiming || (props.isAdmin && isTopup))
   const adminInfo = other?.admin_info
-  const upstreamResponseHeaders =
-    props.isAdmin && adminInfo?.upstream_response_headers
-      ? Object.entries(adminInfo.upstream_response_headers)
+  const channelUpstreamResponseHeaders =
+    props.isAdmin && adminInfo?.channel_upstream_response_headers
+      ? Object.entries(adminInfo.channel_upstream_response_headers)
+      : []
+  const customerUpstreamResponseHeaders =
+    props.isAdmin && adminInfo?.customer_upstream_response_headers
+      ? Object.entries(adminInfo.customer_upstream_response_headers)
       : []
   const upstreamTiming = props.isAdmin
     ? getUpstreamTimingComparison(other, props.log.use_time)
@@ -906,12 +910,24 @@ export function DetailsDialog(props: DetailsDialogProps) {
             />
           )}
 
-          {upstreamResponseHeaders.length > 0 && (
+          {[
+            {
+              label: t('Channel upstream response headers'),
+              entries: channelUpstreamResponseHeaders,
+            },
+            {
+              label: t('Customer upstream response headers'),
+              entries: customerUpstreamResponseHeaders,
+            },
+          ]
+            .filter((section) => section.entries.length > 0)
+            .map((section) => (
             <DetailRow
-              label={t('Upstream response headers')}
+              key={section.label}
+              label={section.label}
               value={
                 <dl className='space-y-2 text-left'>
-                  {upstreamResponseHeaders.map(([name, result]) => (
+                  {section.entries.map(([name, result]) => (
                     <div key={name}>
                       <dt className='break-all'>{name}</dt>
                       <dd className='text-muted-foreground'>
@@ -932,7 +948,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
               }
               mono
             />
-          )}
+            ))}
 
           {props.isAdmin && props.log.channel > 0 && (
             <DetailRow

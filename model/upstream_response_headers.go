@@ -5,23 +5,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"golang.org/x/net/http/httpguts"
 )
 
-type UpstreamResponseHeaderRule struct {
-	Endpoint    string   `json:"endpoint"`
-	ChannelType int      `json:"channel_type"`
-	Mode        string   `json:"mode"`
-	Headers     []string `json:"headers"`
-}
-
-func normalizeUpstreamResponseHeaderRules(rules []UpstreamResponseHeaderRule) []UpstreamResponseHeaderRule {
+func normalizeChannelUpstreamResponseHeaderRules(rules []dto.ChannelUpstreamResponseHeaderRule) []dto.ChannelUpstreamResponseHeaderRule {
 	if rules == nil {
 		return nil
 	}
-	normalized := make([]UpstreamResponseHeaderRule, 0, len(rules))
+	normalized := make([]dto.ChannelUpstreamResponseHeaderRule, 0, len(rules))
 	for _, rule := range rules {
 		rule.Endpoint = strings.ToLower(strings.TrimSpace(rule.Endpoint))
 		rule.Mode = strings.ToLower(strings.TrimSpace(rule.Mode))
@@ -38,16 +30,13 @@ func normalizeUpstreamResponseHeaderRules(rules []UpstreamResponseHeaderRule) []
 	return normalized
 }
 
-func validateUpstreamResponseHeaderRules(rules []UpstreamResponseHeaderRule) error {
+func validateChannelUpstreamResponseHeaderRules(rules []dto.ChannelUpstreamResponseHeaderRule) error {
 	if len(rules) > 32 {
 		return errors.New("too many upstream response header rules")
 	}
 	for _, rule := range rules {
 		if !slices.Contains([]string{"messages", "chat_completions", "responses"}, rule.Endpoint) {
 			return errors.New("invalid upstream response header endpoint")
-		}
-		if _, ok := constant.ChannelTypeNames[rule.ChannelType]; !ok {
-			return errors.New("invalid upstream response header channel type")
 		}
 		if !slices.Contains([]string{"stream", "non_stream", "both"}, rule.Mode) {
 			return errors.New("invalid upstream response header mode")
@@ -60,7 +49,7 @@ func validateUpstreamResponseHeaderRules(rules []UpstreamResponseHeaderRule) err
 				return errors.New("invalid upstream response header name")
 			}
 			switch name {
-			case "authorization", "cookie", "set-cookie", "api-key", "x-api-key", "x-auth-token", "x-amz-security-token":
+			case "authorization", "proxy-authorization", "cookie", "set-cookie", "api-key", "x-api-key", "x-auth-token", "x-amz-security-token":
 				return errors.New("sensitive upstream response header cannot be recorded")
 			}
 		}
@@ -68,14 +57,25 @@ func validateUpstreamResponseHeaderRules(rules []UpstreamResponseHeaderRule) err
 	return nil
 }
 
-func serializeUpstreamResponseHeaderRules(rules []UpstreamResponseHeaderRule) (string, []UpstreamResponseHeaderRule, error) {
-	rules = normalizeUpstreamResponseHeaderRules(rules)
-	if err := validateUpstreamResponseHeaderRules(rules); err != nil {
-		return "", nil, err
+func ChannelUpstreamResponseHeaderNames(rules []dto.ChannelUpstreamResponseHeaderRule, endpoint string, stream bool) []string {
+	rules = normalizeChannelUpstreamResponseHeaderRules(rules)
+	if validateChannelUpstreamResponseHeaderRules(rules) != nil {
+		return nil
 	}
-	if rules == nil {
-		return "", nil, nil
+	mode := "non_stream"
+	if stream {
+		mode = "stream"
 	}
-	data, err := common.Marshal(rules)
-	return string(data), rules, err
+	var names []string
+	for _, rule := range rules {
+		if rule.Endpoint != endpoint || (rule.Mode != "both" && rule.Mode != mode) {
+			continue
+		}
+		for _, name := range rule.Headers {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
 }

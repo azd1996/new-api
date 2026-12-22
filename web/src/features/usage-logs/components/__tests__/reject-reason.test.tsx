@@ -85,9 +85,15 @@ function renderHeaderDetails(isAdmin: boolean): void {
       <DetailsDialog
         log={makeLog({
           admin_info: {
-            upstream_response_headers: {
+            channel_upstream_response_headers: {
               'x-request-id': { status: 'received', values: ['req-upstream'] },
               'x-missing': { status: 'missing' },
+            },
+            customer_upstream_response_headers: {
+              'x-customer-request-id': {
+                status: 'received',
+                values: ['req-customer'],
+              },
             },
           },
         })}
@@ -125,7 +131,12 @@ describe('usage log reject reason', () => {
   test('shows upstream response header results only to admins', () => {
     renderHeaderDetails(true)
 
-    expect(screen.getByText('Upstream response headers')).toBeInTheDocument()
+    expect(
+      screen.getByText('Channel upstream response headers')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Customer upstream response headers')
+    ).toBeInTheDocument()
     expect(screen.getByText('x-request-id')).toBeInTheDocument()
     expect(screen.getByText('req-upstream')).toBeInTheDocument()
     expect(screen.getByText('x-missing')).toBeInTheDocument()
@@ -134,7 +145,8 @@ describe('usage log reject reason', () => {
   test('hides upstream response header results from non-admin users', () => {
     renderHeaderDetails(false)
 
-    expect(screen.queryByText('Upstream response headers')).toBeNull()
+    expect(screen.queryByText('Channel upstream response headers')).toBeNull()
+    expect(screen.queryByText('Customer upstream response headers')).toBeNull()
     expect(screen.queryByText('req-upstream')).toBeNull()
   })
 })

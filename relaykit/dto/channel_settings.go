@@ -281,6 +281,12 @@ const (
 	AwsApiTypeMantle      AwsApiType = "mantle"
 )
 
+type ChannelUpstreamResponseHeaderRule struct {
+	Endpoint string   `json:"endpoint"`
+	Mode     string   `json:"mode"`
+	Headers  []string `json:"headers"`
+}
+
 type ChannelOtherSettings struct {
 	AzureResponsesVersion                 string                `json:"azure_responses_version,omitempty"`
 	VertexKeyType                         VertexKeyType         `json:"vertex_key_type,omitempty"`   // "json" or "api_key"
@@ -311,6 +317,8 @@ type ChannelOtherSettings struct {
 	// rejection. Empty follows the default allow policy. Accepted values:
 	// "", "allow", "safe", "strict".
 	ToolLossPolicy string `json:"tool_loss_policy,omitempty"`
+
+	UpstreamResponseHeaderRules []ChannelUpstreamResponseHeaderRule `json:"upstream_response_header_rules,omitempty"`
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {

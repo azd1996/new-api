@@ -353,11 +353,11 @@ func TestUpstreamResponseHeadersStoredInLogAdminInfo(t *testing.T) {
 
 	var stored struct {
 		AdminInfo struct {
-			UpstreamResponseHeaders map[string]relaycommon.UpstreamResponseHeaderResult `json:"upstream_response_headers"`
+			ChannelUpstreamResponseHeaders map[string]relaycommon.UpstreamResponseHeaderResult `json:"channel_upstream_response_headers"`
 		} `json:"admin_info"`
 	}
 	require.NoError(t, common.UnmarshalJsonStr(other.JSONString(), &stored))
 	assert.Equal(t, map[string]relaycommon.UpstreamResponseHeaderResult{
 		"apim-request-id": {Status: "received", Values: []string{"req-1"}},
-	}, stored.AdminInfo.UpstreamResponseHeaders)
+	}, stored.AdminInfo.ChannelUpstreamResponseHeaders)
 }

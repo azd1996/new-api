@@ -3188,6 +3188,34 @@ export function ChannelMutateDrawer({
 
         <FormField
           control={form.control}
+          name='upstream_response_header_rules'
+          render={({ field }) => (
+            <FormItem className='space-y-3 border-t pt-4'>
+              <div className='space-y-1'>
+                <FormLabel>{t('Upstream response header rules')}</FormLabel>
+                <FormDescription>
+                  {t(
+                    'Configure JSON rules with endpoint, mode and header names. Results are recorded in channel admin logs.'
+                  )}
+                </FormDescription>
+              </div>
+              <FormControl>
+                <Textarea
+                  {...field}
+                  value={field.value || '[]'}
+                  rows={8}
+                  disabled={sensitiveLocked}
+                  placeholder='[{"endpoint":"chat_completions","mode":"non_stream","headers":["apim-request-id"]}]'
+                  className='font-mono text-xs'
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
           name='request_key_rename_models'
           render={({ field }) => (
             <FormItem className='space-y-3 border-t pt-4'>

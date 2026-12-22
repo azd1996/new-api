@@ -30,17 +30,6 @@ const cacheOptimizationRuleSchema = z.object({
     .transform((value) => value ?? []),
 })
 
-export const upstreamResponseHeaderRuleSchema = z.object({
-  endpoint: z.enum(['messages', 'chat_completions', 'responses']),
-  channel_type: z.number().int(),
-  mode: z.enum(['stream', 'non_stream', 'both']),
-  headers: z.array(z.string()),
-})
-
-export type UpstreamResponseHeaderRule = z.infer<
-  typeof upstreamResponseHeaderRuleSchema
->
-
 export const claudeCacheOptimizationSchema = z.object({
   force_extended_ttl: cacheOptimizationRuleSchema,
   fix_volatile_breakpoint: cacheOptimizationRuleSchema,
@@ -172,9 +161,7 @@ export const customerSchema = z.object({
   session_identity: sessionIdentitySchema.nullish(),
   error_status_override: errorStatusOverrideSchema.nullish(),
   log_headers: z.array(z.string()).nullish(),
-  upstream_response_header_rules: z
-    .array(upstreamResponseHeaderRuleSchema)
-    .nullish(),
+  enable_upstream_response_header_check: z.boolean().optional(),
   session_routing_model_prefixes: z.record(z.string(), z.boolean()).nullish(),
 })
 
@@ -223,7 +210,7 @@ export interface CustomerFormData {
   session_identity?: SessionIdentity
   error_status_override?: ErrorStatusOverride
   log_headers?: string[]
-  upstream_response_header_rules?: UpstreamResponseHeaderRule[]
+  enable_upstream_response_header_check?: boolean
   session_routing_model_prefixes?: Record<string, boolean>
 }
 
