@@ -71,7 +71,11 @@ import {
   isValidPricingCurrency,
   USD_PRICING_CURRENCY,
 } from '@/features/model-pricing/currency'
-import { pricingFromDraft, pricingRow } from '@/features/model-pricing/pricing'
+import {
+  pricingFromDraft,
+  pricingRow,
+  type PricingValues,
+} from '@/features/model-pricing/pricing'
 import { PricingAmountInput } from '@/features/model-pricing/pricing-amount-input'
 import {
   PricingConversionDialog,
@@ -140,6 +144,9 @@ export type ModelPricingEditorPanelHandle = {
   commitDraft: () => Promise<ModelRatioData | null>
   // Replaces the unsaved draft with an expression, keeping request rules.
   applyBillingExpr: (expression: string) => void
+  // Replaces the unsaved draft with a complete pricing draft (ratio, fixed
+  // price or expression) sourced from another model's pricing values.
+  applyPricingDraft: (values: PricingValues) => void
 }
 
 const DEFAULT_TOKEN_BILLING_EXPR = 'tier("base", p * 0 + c * 0)'
@@ -818,8 +825,49 @@ export const ModelPricingEditorPanel = forwardRef<
         setPricingMode('tiered_expr')
         setEditorReloadToken((token) => token + 1)
       },
+      applyPricingDraft: (values: PricingValues) => {
+        const draft = pricingRow(editData?.name ?? '', values)
+        const expression = values['billing_setting.billing_expr']
+        const hasExpression =
+          typeof expression === 'string' && expression.trim() !== ''
+        let mode: PricingMode = 'per-token'
+        if (hasExpression || draft.billingMode === 'tiered_expr') {
+          mode = 'tiered_expr'
+        } else if (draft.billingMode === 'per-request') {
+          mode = 'per-request'
+        }
+        conversionGeneration.current += 1
+        setConversionReason('')
+        setPluginExpressions(draft.pluginBillingExpr ?? {})
+        setOrdinaryPricingModel(null)
+        setWasConverted(false)
+        setConversionPreview(null)
+        const nextLaneState = createInitialLaneState(draft)
+        form.reset({
+          name: draft.name,
+          price: draft.price || '',
+          ratio: draft.ratio || '',
+          cacheRatio: draft.cacheRatio || '',
+          createCacheRatio: draft.createCacheRatio || '',
+          completionRatio: draft.completionRatio || '',
+          imageRatio: draft.imageRatio || '',
+          audioRatio: draft.audioRatio || '',
+          audioCompletionRatio: draft.audioCompletionRatio || '',
+        })
+        setPricingMode(mode)
+        setBillingExpr(
+          mode === 'tiered_expr'
+            ? draft.billingExpr || DEFAULT_TOKEN_BILLING_EXPR
+            : ''
+        )
+        setRequestRuleExpr(draft.requestRuleExpr || '')
+        setPromptPrice(nextLaneState.promptPrice)
+        setLanePrices(nextLaneState.prices)
+        setLaneEnabled(nextLaneState.enabled)
+        setEditorReloadToken((token) => token + 1)
+      },
     }),
-    [form, validatePricingValues, buildSubmitData]
+    [form, validatePricingValues, buildSubmitData, editData?.name]
   )
 
   const configureOrdinaryPricing = () => {

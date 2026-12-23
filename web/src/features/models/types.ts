@@ -52,6 +52,7 @@ export interface Model {
   created_time: number
   updated_time: number
   name_rule: number
+  pricing_name_mapping?: string
   // Runtime fields
   bound_channels?: BoundChannel[]
   enable_groups?: string[]
@@ -428,5 +429,48 @@ export interface DeploymentLogsResponse {
       source?: string
     }>
     cursor?: string
+  }
+}
+
+// ============================================================================
+// Channel Sync Types
+// ============================================================================
+
+/**
+ * Channels selected by a model channel sync. Tags and types are intersected;
+ * explicit channel ids are always included in addition.
+ */
+export interface ModelSyncTargets {
+  channel_tags?: string[]
+  channel_types?: number[]
+  channel_ids?: number[]
+}
+
+export interface ModelSyncFailure {
+  channel_id: number
+  error: string
+}
+
+export interface ModelSyncResult {
+  target_channel_ids: number[]
+  added_channel_ids: number[]
+  skipped_channel_ids: number[]
+  failed?: ModelSyncFailure[]
+}
+
+export interface ModelChannelOption {
+  id: number
+  name: string
+  type: number
+  status: number
+  tag: string | null
+}
+
+export interface ModelChannelOptionsResponse {
+  success: boolean
+  data: {
+    channels: ModelChannelOption[]
+    channel_types: Array<{ type: number; label: string }>
+    channel_tags: string[]
   }
 }

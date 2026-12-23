@@ -123,7 +123,28 @@ export type ModelsDevPricingSuggestion = {
   expression: string
   provider: string
   source_model: string
+  resolved_model?: string
   derived_fields: string[]
+}
+
+// Read-only: the backend applies the model's pricing-name mapping and returns
+// the canonical model's configured/effective pricing without saving anything.
+export type LocalPricingSuggestion = {
+  model_name: string
+  resolved_model: string
+  entry: ModelPricingEntry
+}
+
+export async function getLocalPricingSuggestion(
+  modelName: string
+): Promise<LocalPricingSuggestion> {
+  const response = await api.get('/api/option/model_pricing/suggestion', {
+    params: { model: modelName },
+  })
+  if (!response.data.success) {
+    throw createServerError(response.data, t('Failed to load local pricing'))
+  }
+  return response.data.data
 }
 
 // Read-only: the backend builds an expression from models.dev and never saves it.

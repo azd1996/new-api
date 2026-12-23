@@ -1,12 +1,14 @@
 package controller
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 
 	"github.com/gin-gonic/gin"
@@ -114,6 +116,11 @@ func CreateModelMeta(c *gin.Context) {
 		common.ApiErrorT(c, "Model name cannot be empty")
 		return
 	}
+	m.PricingNameMapping = strings.TrimSpace(m.PricingNameMapping)
+	if err := model.ValidatePricingNameMapping(m.PricingNameMapping); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	if err := model.ValidateMetadataValues(model.MetadataValues{Endpoints: m.Endpoints, Status: m.Status, NameRule: m.NameRule}); err != nil {
 		common.ApiError(c, err)
 		return
@@ -163,6 +170,11 @@ func UpdateModelMeta(c *gin.Context) {
 	} else {
 		if strings.TrimSpace(m.ModelName) == "" {
 			common.ApiErrorT(c, "Model name cannot be empty")
+			return
+		}
+		m.PricingNameMapping = strings.TrimSpace(m.PricingNameMapping)
+		if err := model.ValidatePricingNameMapping(m.PricingNameMapping); err != nil {
+			common.ApiError(c, err)
 			return
 		}
 		if err := model.ValidateMetadataValues(model.MetadataValues{Endpoints: m.Endpoints, Status: m.Status, NameRule: m.NameRule}); err != nil {
@@ -239,6 +251,108 @@ func BatchDeleteModelMeta(c *gin.Context) {
 		return
 	}
 	recordManageAudit(c, "model.delete_batch", map[string]any{"model_ids": request.ModelIDs, "remove_from_channels": request.RemoveFromChannels, "remove_pricing": request.RemovePricing, "updated_channels": result.UpdatedChannels})
+	common.ApiSuccess(c, result)
+}
+
+// modelChannelOption is the channel data needed to pick sync targets.
+type modelChannelOption struct {
+	ID     int     `json:"id"`
+	Name   string  `json:"name"`
+	Type   int     `json:"type"`
+	Status int     `json:"status"`
+	Tag    *string `json:"tag"`
+}
+
+type modelChannelTypeOption struct {
+	Type  int    `json:"type"`
+	Label string `json:"label"`
+}
+
+// GetModelChannelOptions returns channel ids, names, types, statuses, tags,
+// distinct channel types and distinct channel tags for model sync targeting.
+func GetModelChannelOptions(c *gin.Context) {
+	var channels []modelChannelOption
+	if err := model.DB.Model(&model.Channel{}).
+		Select("id", "name", "type", "status", "tag").
+		Order("type ASC, id ASC").
+		Find(&channels).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	typeSet := make(map[int]struct{}, len(channels))
+	tagSet := make(map[string]struct{}, len(channels))
+	for _, channel := range channels {
+		typeSet[channel.Type] = struct{}{}
+		if channel.Tag != nil && strings.TrimSpace(*channel.Tag) != "" {
+			tagSet[*channel.Tag] = struct{}{}
+		}
+	}
+	types := make([]modelChannelTypeOption, 0, len(typeSet))
+	for _, channelType := range []int{constant.ChannelTypeAnthropic, constant.ChannelTypeGemini, constant.ChannelTypeOpenAI} {
+		if _, ok := typeSet[channelType]; ok {
+			types = append(types, modelChannelTypeOption{Type: channelType, Label: constant.ChannelTypeNames[channelType]})
+			delete(typeSet, channelType)
+		}
+	}
+	remainingTypes := make([]int, 0, len(typeSet))
+	for channelType := range typeSet {
+		remainingTypes = append(remainingTypes, channelType)
+	}
+	sort.Ints(remainingTypes)
+	for _, channelType := range remainingTypes {
+		label, ok := constant.ChannelTypeNames[channelType]
+		if !ok {
+			label = fmt.Sprintf("Type %d", channelType)
+		}
+		types = append(types, modelChannelTypeOption{Type: channelType, Label: label})
+	}
+	tags := make([]string, 0, len(tagSet))
+	for tag := range tagSet {
+		tags = append(tags, tag)
+	}
+	sort.Strings(tags)
+	common.ApiSuccess(c, gin.H{
+		"channels":      channels,
+		"channel_types": types,
+		"channel_tags":  tags,
+	})
+}
+
+// SyncModelChannels adds an existing exact-match model to the selected
+// channels. See model.SyncModelToChannels for the targeting semantics.
+func SyncModelChannels(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorMsg(c, "Invalid model ID")
+		return
+	}
+	var request struct {
+		SyncTargets model.ModelSyncTargets `json:"sync_targets"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
+		common.ApiErrorMsg(c, "Invalid request body")
+		return
+	}
+	var m model.Model
+	if err := model.DB.First(&m, id).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if m.NameRule != model.NameRuleExact {
+		common.ApiErrorT(c, "Only exact-match models can be synced to channels")
+		return
+	}
+	result, err := model.SyncModelToChannels(m.ModelName, request.SyncTargets)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	recordManageAudit(c, "model.sync_channels", map[string]any{
+		"model_id":          m.Id,
+		"model_name":        m.ModelName,
+		"added_channel_ids": result.AddedChannelIDs,
+		"failed_channels":   len(result.Failed),
+	})
 	common.ApiSuccess(c, result)
 }
 

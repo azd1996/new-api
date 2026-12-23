@@ -477,6 +477,43 @@ export function ModelMutateDrawer(props: {
                           </FormItem>
                         )}
                       />
+
+                      <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+                        <FormField
+                          control={form.control}
+                          name='pricing_prefix_from'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Pricing name prefix')}</FormLabel>
+                              <FormControl>
+                                <Input
+                                  placeholder={t('claude-code-')}
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name='pricing_prefix_to'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Replace with')}</FormLabel>
+                              <FormControl>
+                                <Input placeholder={t('claude-')} {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+                      <FormDescription>
+                        {t(
+                          'Used only to resolve the model name when filling prices from models.dev or local pricing. Save metadata before using it. This never changes routing or billing.'
+                        )}
+                      </FormDescription>
                     </SideDrawerSection>
 
                     {/* Endpoints Configuration */}

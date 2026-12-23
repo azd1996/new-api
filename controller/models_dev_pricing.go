@@ -16,6 +16,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/service"
 
@@ -63,6 +64,7 @@ type ModelsDevPricingSuggestion struct {
 	Expression    string   `json:"expression"`
 	Provider      string   `json:"provider"`
 	SourceModel   string   `json:"source_model"`
+	ResolvedModel string   `json:"resolved_model,omitempty"`
 	DerivedFields []string `json:"derived_fields"`
 }
 
@@ -86,11 +88,20 @@ func GetModelsDevPricingSuggestion(c *gin.Context) {
 		common.ApiErrorT(c, "Failed to fetch models.dev pricing")
 		return
 	}
-	suggestion, err := buildModelsDevPricingSuggestion(catalog, modelName)
+	// Apply the model's optional pricing-name mapping (e.g. an upstream alias
+	// such as "claude-code-opus-5" resolving to "claude-opus-5") before the
+	// catalog lookup.
+	resolvedModel, err := model.ResolvePricingName(modelName)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
+	suggestion, err := buildModelsDevPricingSuggestion(catalog, resolvedModel)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	suggestion.ResolvedModel = resolvedModel
 	common.ApiSuccess(c, suggestion)
 }
 

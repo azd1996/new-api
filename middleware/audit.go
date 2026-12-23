@@ -79,10 +79,11 @@ var auditRouteActions = map[string]string{
 	"DELETE /api/vendors/:id": "vendor.delete",
 
 	// 模型元数据
-	"POST /api/models/":              "model.create",
-	"PUT /api/models/":               "model.update",
-	"DELETE /api/models/:id":         "model.delete",
-	"POST /api/models/sync_upstream": "model.sync_upstream",
+	"POST /api/models/":                  "model.create",
+	"PUT /api/models/":                   "model.update",
+	"DELETE /api/models/:id":             "model.delete",
+	"POST /api/models/sync_upstream":     "model.sync_upstream",
+	"POST /api/models/:id/sync_channels": "model.sync_channels",
 
 	// 部署
 	"POST /api/deployments/":      "deployment.create",

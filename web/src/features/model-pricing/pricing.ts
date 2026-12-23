@@ -46,6 +46,15 @@ export const PRICING_KEYS = [
   'billing_setting.plugin_billing_expr',
 ] as const
 export type PricingKey = (typeof PRICING_KEYS)[number]
+// Keys that represent an actual price source. Effective pricing always
+// contains derived defaults such as CompletionRatio, so fallback detection
+// must only look at these keys.
+export const PRICE_SOURCE_KEYS = [
+  'ModelPrice',
+  'ModelRatio',
+  'billing_setting.billing_expr',
+  'billing_setting.plugin_billing_expr',
+] as const
 export type PricingValues = Partial<
   Record<
     Exclude<PricingKey, 'billing_setting.plugin_billing_expr'>,

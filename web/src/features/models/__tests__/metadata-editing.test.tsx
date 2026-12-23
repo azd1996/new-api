@@ -537,6 +537,57 @@ describe('metadata editing', () => {
       endpoints: '',
     })
   })
+  it('edits the pricing name mapping and persists it with the metadata', async () => {
+    useAuthStore.getState().auth.setUser({ id: 2, username: 'admin', role: 10 })
+    const mapped = {
+      ...model,
+      pricing_name_mapping:
+        '{"type":"replace_prefix","from":"claude-code-","to":"claude-"}',
+    }
+    const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url === '/api/models/7') {
+        return { data: { success: true, data: mapped } }
+      }
+      if (url === '/api/vendors/') {
+        return { data: { success: true, data: { items: [] } } }
+      }
+      return { data: { success: true, data: { items: [] } } }
+    })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true, data: mapped } })
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <ModelMutateDrawer open onOpenChange={() => {}} currentRow={mapped} />
+      </QueryClientProvider>
+    )
+    const from = await screen.findByLabelText('Pricing name prefix')
+    await waitFor(() => expect(from).toHaveValue('claude-code-'))
+    const to = screen.getByLabelText('Replace with')
+    await waitFor(() => expect(to).toHaveValue('claude-'))
+
+    const user = userEvent.setup()
+    await user.clear(from)
+    await user.type(from, 'alias-')
+    await user.clear(to)
+    await user.type(to, 'real-')
+    await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    expect(put.mock.calls[0][1]).toMatchObject({
+      id: 7,
+      pricing_name_mapping:
+        '{"type":"replace_prefix","from":"alias-","to":"real-"}',
+    })
+    expect(get).toHaveBeenCalledWith('/api/models/7')
+    client.clear()
+  })
+
   it('keeps metadata drafts while saving pricing independently and preserves the price draft across tabs', async () => {
     useAuthStore.getState().auth.setUser({ id: 1, username: 'root', role: 100 })
     let version = 'v1'

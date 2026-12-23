@@ -41,6 +41,7 @@ import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
+  getLocalPricingSuggestion,
   getModelsDevPricingSuggestion,
   useCanEditModelPricing,
   useModelPricing,
@@ -52,7 +53,13 @@ import {
   isValidPricingCurrency,
   USD_PRICING_CURRENCY,
 } from './currency'
-import { modelPricingDisplay, pricingFromDraft, pricingRow } from './pricing'
+import {
+  PRICING_KEYS,
+  PRICE_SOURCE_KEYS,
+  modelPricingDisplay,
+  pricingFromDraft,
+  pricingRow,
+} from './pricing'
 
 export function ModelPricingPanel(props: {
   modelName: string
@@ -80,6 +87,48 @@ export function ModelPricingPanel(props: {
           : t('Filled from models.dev ({{source}}). Review and save.', {
               source,
             })
+      )
+    },
+  })
+  const localPricingFill = useMutation({
+    mutationFn: getLocalPricingSuggestion,
+    onSuccess: (suggestion) => {
+      const configured = suggestion.entry.configured ?? {}
+      const effective = suggestion.entry.effective ?? {}
+      const hasConfigured = PRICING_KEYS.some(
+        (key) => configured[key] !== undefined
+      )
+      const hasEffective = PRICE_SOURCE_KEYS.some((key) => {
+        const value = effective[key]
+        if (key === 'billing_setting.plugin_billing_expr') {
+          return (
+            value !== undefined &&
+            Object.keys(value as Record<string, string>).length > 0
+          )
+        }
+        if (key === 'billing_setting.billing_expr') {
+          return typeof value === 'string' && value.trim() !== ''
+        }
+        return value !== undefined
+      })
+      if (!hasConfigured && !hasEffective) {
+        toast.error(
+          t('No local pricing found for {{model}}.', {
+            model: suggestion.resolved_model,
+          })
+        )
+        return
+      }
+      editor.current?.applyPricingDraft(hasConfigured ? configured : effective)
+      toast.success(
+        hasConfigured
+          ? t('Filled from local pricing ({{source}}). Review and save.', {
+              source: suggestion.resolved_model,
+            })
+          : t(
+              'Filled from local pricing defaults ({{source}}). Review and save.',
+              { source: suggestion.resolved_model }
+            )
       )
     },
   })
@@ -203,9 +252,25 @@ export function ModelPricingPanel(props: {
                   variant='outline'
                   size='sm'
                   onClick={() => modelsDevFill.mutate(entry.model_name)}
-                  disabled={save.isPending || modelsDevFill.isPending}
+                  disabled={
+                    save.isPending ||
+                    modelsDevFill.isPending ||
+                    localPricingFill.isPending
+                  }
                 >
                   {t('Fill from models.dev')}
+                </Button>
+                <Button
+                  variant='outline'
+                  size='sm'
+                  onClick={() => localPricingFill.mutate(entry.model_name)}
+                  disabled={
+                    save.isPending ||
+                    modelsDevFill.isPending ||
+                    localPricingFill.isPending
+                  }
+                >
+                  {t('Fill from local pricing')}
                 </Button>
                 <Button
                   variant='outline'

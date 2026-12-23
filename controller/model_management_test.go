@@ -1696,3 +1696,224 @@ export function parseTaskResult(){return {};}
 		})
 	}
 }
+
+func TestSyncModelToChannelsDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+
+			behindTag := "behind-cdnaigw-sync"
+			otherTag := "other-tag-sync"
+			anthropicTagged := model.Channel{Name: "Anthropic tagged", Type: constant.ChannelTypeAnthropic, Group: "default", Status: common.ChannelStatusEnabled, Tag: &behindTag}
+			anthropicOtherTag := model.Channel{Name: "Anthropic other tag", Type: constant.ChannelTypeAnthropic, Group: "default", Status: common.ChannelStatusEnabled, Tag: &otherTag}
+			geminiTagged := model.Channel{Name: "Gemini tagged", Type: constant.ChannelTypeGemini, Group: "default", Status: common.ChannelStatusEnabled, Tag: &behindTag}
+			openAITagged := model.Channel{Name: "OpenAI tagged", Type: constant.ChannelTypeOpenAI, Group: "default", Status: common.ChannelStatusEnabled, Tag: &behindTag}
+			disabledAnthropic := model.Channel{Name: "Disabled anthropic", Type: constant.ChannelTypeAnthropic, Group: "default", Status: common.ChannelStatusManuallyDisabled, Tag: &behindTag}
+			specialChannel := model.Channel{Name: "Special mapping", Type: constant.ChannelTypeAnthropic, Group: "default", Status: common.ChannelStatusEnabled}
+			for _, channel := range []*model.Channel{&anthropicTagged, &anthropicOtherTag, &geminiTagged, &openAITagged, &disabledAnthropic, &specialChannel} {
+				require.NoError(t, db.Create(channel).Error)
+			}
+			exact := &model.Model{ModelName: "sync-opus", Status: 1, SyncOfficial: 1}
+			require.NoError(t, exact.Insert())
+			prefixRule := &model.Model{ModelName: "sync-prefix-", NameRule: model.NameRulePrefix, Status: 1, SyncOfficial: 1}
+			require.NoError(t, prefixRule.Insert())
+
+			syncRequest := func(t *testing.T, modelID int, targets model.ModelSyncTargets) (bool, string, model.ModelSyncResult) {
+				t.Helper()
+				encoded, err := common.Marshal(map[string]any{"sync_targets": targets})
+				require.NoError(t, err)
+				recorder := httptest.NewRecorder()
+				context, _ := gin.CreateTestContext(recorder)
+				context.Request = httptest.NewRequest(http.MethodPost, "/api/models/"+strconv.Itoa(modelID)+"/sync_channels", bytes.NewReader(encoded))
+				context.Params = gin.Params{{Key: "id", Value: strconv.Itoa(modelID)}}
+				context.Set("role", common.RoleRootUser)
+				SyncModelChannels(context)
+				var response struct {
+					Success bool
+					Message string
+					Data    model.ModelSyncResult
+				}
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
+				return response.Success, response.Message, response.Data
+			}
+
+			t.Run("tag_and_type_intersect_with_explicit_union", func(t *testing.T) {
+				success, message, result := syncRequest(t, exact.Id, model.ModelSyncTargets{
+					ChannelTags:  []string{behindTag},
+					ChannelTypes: []int{constant.ChannelTypeAnthropic, constant.ChannelTypeGemini},
+					ChannelIDs:   []int{specialChannel.Id},
+				})
+				require.True(t, success, message)
+				assert.ElementsMatch(t,
+					[]int{anthropicTagged.Id, geminiTagged.Id, disabledAnthropic.Id, specialChannel.Id},
+					result.AddedChannelIDs,
+				)
+				assert.Empty(t, result.SkippedChannelIDs)
+				assert.Empty(t, result.Failed)
+
+				var updated model.Channel
+				require.NoError(t, db.First(&updated, "id = ?", anthropicTagged.Id).Error)
+				assert.Equal(t, "sync-opus", updated.Models)
+				updated = model.Channel{}
+				require.NoError(t, db.First(&updated, "id = ?", anthropicOtherTag.Id).Error)
+				assert.Empty(t, updated.Models, "channels outside the tag/type filter must not change")
+				var abilities []model.Ability
+				require.NoError(t, db.Where("model = ? AND channel_id IN ?", "sync-opus", []int{anthropicTagged.Id, geminiTagged.Id, disabledAnthropic.Id, specialChannel.Id}).Find(&abilities).Error)
+				assert.Len(t, abilities, 4)
+				for _, ability := range abilities {
+					if ability.ChannelId == disabledAnthropic.Id {
+						assert.False(t, ability.Enabled, "disabled channels keep disabled abilities")
+					} else {
+						assert.True(t, ability.Enabled)
+					}
+				}
+			})
+
+			t.Run("second_sync_is_idempotent", func(t *testing.T) {
+				success, message, result := syncRequest(t, exact.Id, model.ModelSyncTargets{
+					ChannelTags: []string{behindTag},
+					ChannelTypes: []int{
+						constant.ChannelTypeAnthropic,
+						constant.ChannelTypeGemini,
+						constant.ChannelTypeOpenAI,
+					},
+				})
+				require.True(t, success, message)
+				assert.ElementsMatch(t, []int{anthropicTagged.Id, geminiTagged.Id, disabledAnthropic.Id}, result.SkippedChannelIDs)
+				assert.Equal(t, []int{openAITagged.Id}, result.AddedChannelIDs)
+				assert.Empty(t, result.Failed)
+			})
+
+			t.Run("validation_errors", func(t *testing.T) {
+				for _, tc := range []struct {
+					name    string
+					targets model.ModelSyncTargets
+					message string
+				}{
+					{"empty", model.ModelSyncTargets{}, "Select at least one sync target"},
+					{"unknown_channel", model.ModelSyncTargets{ChannelIDs: []int{999999}}, "Channel not found"},
+					{"unknown_tag", model.ModelSyncTargets{ChannelTags: []string{"missing-tag"}}, "Channel tag not found"},
+					{"unknown_type", model.ModelSyncTargets{ChannelTypes: []int{999}}, "Channel type has no channels"},
+					{"no_intersection", model.ModelSyncTargets{ChannelTags: []string{otherTag}, ChannelTypes: []int{constant.ChannelTypeOpenAI}}, "No channels match"},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						success, message, _ := syncRequest(t, exact.Id, tc.targets)
+						assert.False(t, success)
+						assert.Contains(t, message, tc.message)
+					})
+				}
+				success, message, _ := syncRequest(t, prefixRule.Id, model.ModelSyncTargets{ChannelTypes: []int{constant.ChannelTypeAnthropic}})
+				assert.False(t, success)
+				assert.Contains(t, message, "Only exact-match models")
+				success, message, _ = syncRequest(t, 999999, model.ModelSyncTargets{ChannelTypes: []int{constant.ChannelTypeAnthropic}})
+				assert.False(t, success)
+			})
+
+			t.Run("channel_options", func(t *testing.T) {
+				var response struct {
+					Success bool
+					Data    struct {
+						Channels []struct {
+							ID   int     `json:"id"`
+							Name string  `json:"name"`
+							Type int     `json:"type"`
+							Tag  *string `json:"tag"`
+						} `json:"channels"`
+						ChannelTypes []struct {
+							Type  int    `json:"type"`
+							Label string `json:"label"`
+						} `json:"channel_types"`
+						ChannelTags []string `json:"channel_tags"`
+					}
+				}
+				recorder := modelManagementRequest(t, GetModelChannelOptions, http.MethodGet, "/api/models/channel_options", nil, &response)
+				require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+				require.True(t, response.Success)
+				require.Len(t, response.Data.ChannelTypes, 3)
+				assert.Equal(t, "Anthropic", response.Data.ChannelTypes[0].Label)
+				assert.Equal(t, "Gemini", response.Data.ChannelTypes[1].Label)
+				assert.Equal(t, "OpenAI", response.Data.ChannelTypes[2].Label)
+				assert.ElementsMatch(t, []string{behindTag, otherTag}, response.Data.ChannelTags)
+				assert.Len(t, response.Data.Channels, 6)
+			})
+		})
+	}
+}
+
+func TestModelPricingNameMapping(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+
+			mapping := `{"type":"replace_prefix","from":"claude-code-","to":"claude-"}`
+			var created struct {
+				Success bool
+				Data    model.Model
+			}
+			modelManagementRequest(t, CreateModelMeta, http.MethodPost, "/api/models/", model.Model{
+				ModelName:          "claude-code-opus-5",
+				Status:             1,
+				PricingNameMapping: mapping,
+			}, &created)
+			require.True(t, created.Success)
+			require.NotZero(t, created.Data.Id)
+			assert.Equal(t, mapping, created.Data.PricingNameMapping)
+
+			var stored model.Model
+			require.NoError(t, db.First(&stored, "model_name = ?", "claude-code-opus-5").Error)
+			assert.Equal(t, mapping, stored.PricingNameMapping)
+
+			snapshot, err := model.GetModelPricingSnapshot([]string{"claude-opus-5"})
+			require.NoError(t, err)
+			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{
+				ModelName:       "claude-opus-5",
+				ExpectedVersion: snapshot.Entries[0].Version,
+				Pricing:         model.PricingValues{"ModelRatio": float64(3), "CompletionRatio": float64(5)},
+			}}))
+
+			var suggestion struct {
+				Success bool
+				Data    struct {
+					ModelName     string                  `json:"model_name"`
+					ResolvedModel string                  `json:"resolved_model"`
+					Entry         model.ModelPricingEntry `json:"entry"`
+				}
+			}
+			modelManagementRequest(t, GetLocalPricingSuggestion, http.MethodGet, "/api/option/model_pricing/suggestion?model=claude-code-opus-5", nil, &suggestion)
+			require.True(t, suggestion.Success)
+			assert.Equal(t, "claude-opus-5", suggestion.Data.ResolvedModel)
+			assert.Equal(t, float64(3), suggestion.Data.Entry.Configured["ModelRatio"])
+			assert.Equal(t, float64(5), suggestion.Data.Entry.Configured["CompletionRatio"])
+
+			// A model without a mapping still resolves to itself so the
+			// pricing lookup keeps working.
+			var selfResolved struct {
+				Success bool
+				Data    struct {
+					ResolvedModel string `json:"resolved_model"`
+				}
+			}
+			modelManagementRequest(t, GetLocalPricingSuggestion, http.MethodGet, "/api/option/model_pricing/suggestion?model=plain-model", nil, &selfResolved)
+			require.True(t, selfResolved.Success)
+			assert.Equal(t, "plain-model", selfResolved.Data.ResolvedModel)
+
+			var invalid struct {
+				Success bool
+				Message string
+			}
+			modelManagementRequest(t, CreateModelMeta, http.MethodPost, "/api/models/", model.Model{
+				ModelName:          "invalid-mapping",
+				Status:             1,
+				PricingNameMapping: `{"type":"strip-prefix"}`,
+			}, &invalid)
+			assert.False(t, invalid.Success)
+			assert.Contains(t, invalid.Message, "pricing name mapping")
+		})
+	}
+}

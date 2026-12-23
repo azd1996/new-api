@@ -3,11 +3,43 @@ package controller
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 )
+
+// GetLocalPricingSuggestion resolves a model's optional pricing-name mapping
+// and returns the pricing snapshot of the canonical model. It never writes.
+func GetLocalPricingSuggestion(c *gin.Context) {
+	modelName := strings.TrimSpace(c.Query("model"))
+	if modelName == "" {
+		common.ApiErrorT(c, "Model name is required")
+		return
+	}
+	resolvedModel, err := model.ResolvePricingName(modelName)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	snapshot, err := model.GetModelPricingSnapshot([]string{resolvedModel})
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	for index := range snapshot.Entries {
+		if snapshot.Entries[index].ModelName == resolvedModel {
+			common.ApiSuccess(c, gin.H{
+				"model_name":     modelName,
+				"resolved_model": resolvedModel,
+				"entry":          snapshot.Entries[index],
+			})
+			return
+		}
+	}
+	common.ApiErrorT(c, "Model pricing not found")
+}
 
 func GetModelPricingConfig(c *gin.Context) {
 	snapshot, err := model.GetModelPricingSnapshot(c.QueryArray("model"))

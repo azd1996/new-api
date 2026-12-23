@@ -36,6 +36,9 @@ import type {
   MetadataSyncRequest,
   DeploymentSettingsResponse,
   ListDeploymentsResponse,
+  ModelChannelOptionsResponse,
+  ModelSyncResult,
+  ModelSyncTargets,
 } from './types'
 
 // ============================================================================
@@ -636,6 +639,38 @@ export async function checkClusterNameAvailability(name: string): Promise<{
 export interface ModelDeleteResult {
   deleted_count: number
   updated_channels: number
+}
+
+/**
+ * Get the channels, channel types and tags available for model sync targeting.
+ */
+export async function getModelChannelOptions(): Promise<ModelChannelOptionsResponse> {
+  const res = await api.get('/api/models/channel_options')
+  return res.data
+}
+
+/**
+ * Add a model to the channels selected by tags, types and explicit ids.
+ */
+export async function syncModelChannels(
+  id: number,
+  targets: ModelSyncTargets
+): Promise<{
+  success: boolean
+  message?: string
+  message_key?: string
+  message_params?: Record<string, string>
+  data?: ModelSyncResult
+}> {
+  const res = await api.post(
+    `/api/models/${id}/sync_channels`,
+    { sync_targets: targets },
+    {
+      skipBusinessError: true,
+      skipErrorHandler: true,
+    }
+  )
+  return res.data
 }
 
 export async function deleteModels(

@@ -33,6 +33,7 @@ import { useCanEditModelPricing } from '@/features/model-pricing/api'
 import { handleToggleModelStatus, isModelEnabled } from '../lib'
 import type { Model } from '../types'
 import { ModelDeleteDialog } from './dialogs/model-delete-dialog'
+import { ModelSyncChannelsDialog } from './dialogs/model-sync-channels-dialog'
 import { useModels } from './models-provider'
 
 interface DataTableRowActionsProps {
@@ -46,6 +47,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { setOpen, setCurrentRow } = useModels()
   const queryClient = useQueryClient()
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
 
   const isEnabled = isModelEnabled(model)
 
@@ -89,6 +91,22 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
       )}
 
       {model.id > 0 && (
+        <Button
+          variant='ghost'
+          size='sm'
+          onClick={() => setSyncOpen(true)}
+          disabled={model.name_rule !== 0}
+          title={
+            model.name_rule === 0
+              ? t('Sync to channels')
+              : t('Only exact-match models can be synced to channels')
+          }
+        >
+          <span className='truncate'>{t('Sync to channels')}</span>
+        </Button>
+      )}
+
+      {model.id > 0 && (
         <DataTableRowActionMenu ariaLabel={t('Open menu')}>
           <DropdownMenuItem onClick={handleToggleStatus}>
             {toggleLabel}
@@ -115,6 +133,13 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         <ModelDeleteDialog
           models={[model]}
           onClose={() => setDeleteConfirmOpen(false)}
+        />
+      )}
+
+      {syncOpen && (
+        <ModelSyncChannelsDialog
+          model={model}
+          onClose={() => setSyncOpen(false)}
         />
       )}
     </div>

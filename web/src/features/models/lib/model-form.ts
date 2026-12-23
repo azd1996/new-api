@@ -37,6 +37,8 @@ export const modelFormSchema = z.object({
   vendor_id: z.number(),
   endpoints: z.string().default(''),
   name_rule: z.number().min(0).max(3).default(0),
+  pricing_prefix_from: z.string().default(''),
+  pricing_prefix_to: z.string().default(''),
   status: z.boolean().default(true),
   sync_official: z.boolean().default(true),
   enable_groups: z.array(z.string()).default([]),
@@ -53,6 +55,8 @@ export const MODEL_FORM_DEFAULT_VALUES: ModelFormValues = {
   vendor_id: 0,
   endpoints: '',
   name_rule: 0,
+  pricing_prefix_from: '',
+  pricing_prefix_to: '',
   status: true,
   sync_official: true,
   enable_groups: [],
@@ -84,6 +88,7 @@ export type VendorFormValues = z.infer<typeof vendorFormSchema>
  * Transform model to form default values
  */
 export function transformModelToFormDefaults(model: Model): ModelFormValues {
+  const pricingNameMapping = parsePricingNameMapping(model.pricing_name_mapping)
   return {
     id: model.id,
     model_name: model.model_name,
@@ -93,6 +98,8 @@ export function transformModelToFormDefaults(model: Model): ModelFormValues {
     vendor_id: model.vendor_id ?? 0,
     endpoints: model.endpoints || '',
     name_rule: model.name_rule || 0,
+    pricing_prefix_from: pricingNameMapping.from,
+    pricing_prefix_to: pricingNameMapping.to,
     status: model.status === 1,
     sync_official: model.sync_official === 1,
     enable_groups: model.enable_groups || [],
@@ -115,11 +122,61 @@ export function transformFormDataToModelPayload(
     vendor_id: formData.vendor_id,
     endpoints: formData.endpoints || '',
     name_rule: formData.name_rule,
+    pricing_name_mapping: buildPricingNameMapping(
+      formData.pricing_prefix_from,
+      formData.pricing_prefix_to
+    ),
     status: formData.status ? 1 : 0,
     sync_official: formData.sync_official ? 1 : 0,
     enable_groups: formData.enable_groups,
     quota_types: formData.quota_types,
   }
+}
+
+// ============================================================================
+// Pricing Name Mapping Helpers
+// ============================================================================
+
+/**
+ * Parses the optional pricing-name mapping stored on a model. Only the
+ * replace-prefix rule is supported; anything else is treated as absent.
+ */
+export function parsePricingNameMapping(raw: string | undefined): {
+  from: string
+  to: string
+} {
+  if (!raw || !raw.trim()) return { from: '', to: '' }
+  try {
+    const parsed = JSON.parse(raw) as {
+      type?: string
+      from?: string
+      to?: string
+    }
+    if (
+      parsed?.type !== 'replace_prefix' ||
+      typeof parsed.from !== 'string' ||
+      typeof parsed.to !== 'string'
+    ) {
+      return { from: '', to: '' }
+    }
+    return { from: parsed.from, to: parsed.to }
+  } catch {
+    return { from: '', to: '' }
+  }
+}
+
+/**
+ * Serializes the prefix-replacement rule used for pricing lookups. An empty
+ * prefix clears the mapping.
+ */
+export function buildPricingNameMapping(from: string, to: string): string {
+  const trimmedFrom = from.trim()
+  if (!trimmedFrom) return ''
+  return JSON.stringify({
+    type: 'replace_prefix',
+    from: trimmedFrom,
+    to: to.trim(),
+  })
 }
 
 // ============================================================================
