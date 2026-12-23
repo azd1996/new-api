@@ -1,0 +1,23 @@
+[
+  {
+    "description": "多盟 claude-sonnet-5 / claude-sonnet-5-5 上游返回除 400 外的 4xx/5xx 时，统一改写为 429 和通用英文错误消息。",
+    "phase1_request_conditions": {
+      "conditions": [
+        { "path": "model", "mode": "prefix", "value": "claude-" }
+      ],
+      "logic": "OR"
+    },
+    "phase2_response_conditions": {
+      "conditions": [
+        { "path": "status_code", "mode": "gt", "value": 400 },
+        { "path": "status_code", "mode": "lt", "value": 600 }
+      ],
+      "logic": "AND"
+    },
+    "phase4_retry_action": {
+      "action": "return_error",
+      "status_code": 429,
+      "status_msg": "The upstream is busy. Please try again shortly."
+    }
+  }
+]

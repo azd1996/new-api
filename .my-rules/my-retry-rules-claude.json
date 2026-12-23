@@ -1,7 +1,7 @@
 [
   {
     "description": "解决claude模型发生兜底时thinking块signature验证不过的问题",
-    "phase1_request_condition": {
+    "phase1_request_conditions": {
         "conditions": [ 
             { "path": "model", "mode": "prefix", "value": "claude-opus-5" },
             { "path": "relay_format", "mode": "full", "value": "claude" }
@@ -23,7 +23,7 @@
   },
   {
     "description": "解决claude经AWS Bedrock兜底时thinking块signature验证不过的问题（Bedrock报错用反引号包裹signature/thinking）",
-    "phase1_request_condition": {
+    "phase1_request_conditions": {
         "conditions": [
             { "path": "relay_format", "mode": "full", "value": "claude" }
         ],
