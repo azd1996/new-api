@@ -8,6 +8,53 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestRecordUpstreamResponseHeader(t *testing.T) {
+	Init()
+
+	// Two matched attempts on one channel/rule: one header received, one
+	// missing. The attempt counter is the denominator for both observations.
+	RecordUpstreamResponseHeaderAttempt("42", "messages", "non_stream")
+	RecordUpstreamResponseHeaderAttempt("42", "messages", "non_stream")
+	RecordUpstreamResponseHeader("42", "messages", "non_stream", "x-amzn-requestid", "received")
+	RecordUpstreamResponseHeader("42", "messages", "non_stream", "x-amzn-requestid", "missing")
+
+	value := func(name string, labels map[string]string) float64 {
+		families, err := registry.Gather()
+		require.Nil(t, err)
+		for _, mf := range families {
+			if mf.GetName() != name {
+				continue
+			}
+			for _, metric := range mf.GetMetric() {
+				matched := true
+				for _, lp := range metric.GetLabel() {
+					if want, ok := labels[lp.GetName()]; !ok || want != lp.GetValue() {
+						matched = false
+						break
+					}
+				}
+				if matched {
+					return metric.GetCounter().GetValue()
+				}
+			}
+		}
+		return 0
+	}
+
+	attemptLabels := map[string]string{
+		"channel": "42", "endpoint": "messages", "mode": "non_stream",
+	}
+	assert.Equal(t, float64(2), value("newapi_upstream_response_header_attempts_total", attemptLabels))
+	assert.Equal(t, float64(1), value("newapi_upstream_response_header_total", map[string]string{
+		"channel": "42", "endpoint": "messages", "mode": "non_stream",
+		"header": "x-amzn-requestid", "status": "received",
+	}))
+	assert.Equal(t, float64(1), value("newapi_upstream_response_header_total", map[string]string{
+		"channel": "42", "endpoint": "messages", "mode": "non_stream",
+		"header": "x-amzn-requestid", "status": "missing",
+	}))
+}
+
 func TestRecordRelayUpstreamDelta(t *testing.T) {
 	Init()
 

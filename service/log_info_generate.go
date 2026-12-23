@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/base64"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/pkg/prom_metrics"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -62,6 +64,21 @@ func appendRequestPath(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, other
 			path = path[:idx]
 		}
 		other.SetPublic("request_path", path)
+	}
+}
+
+// RecordUpstreamResponseHeaders exports the finalized response-header
+// detection results of one relay attempt as Prometheus counters. It is called
+// once when the attempt ends, independently of log recording, so attempts
+// count even when error logging is disabled.
+func RecordUpstreamResponseHeaders(relayInfo *relaycommon.RelayInfo) {
+	if relayInfo == nil || relayInfo.UpstreamResponseHeaderEndpoint == "" {
+		return
+	}
+	channel := strconv.Itoa(relayInfo.UpstreamResponseHeaderChannelId)
+	for header, result := range relayInfo.UpstreamResponseHeaders {
+		prommetrics.RecordUpstreamResponseHeader(channel, relayInfo.UpstreamResponseHeaderEndpoint,
+			relayInfo.UpstreamResponseHeaderStreamMode, header, result.Status)
 	}
 }
 

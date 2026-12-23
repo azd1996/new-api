@@ -165,6 +165,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			prommetrics.RecordRelay(relayInfo.OriginModelName, relayInfo.UsingGroup,
 				channelLabel, "failure", 0, 0, 0, 0, relayInfo.FirstResponseSeconds())
 		}
+		// The final attempt's response-header detection results are still on
+		// relayInfo; export them once the request path is complete.
+		service.RecordUpstreamResponseHeaders(relayInfo)
 		if recovered != nil {
 			panic(recovered)
 		}
@@ -221,6 +224,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
 		relayInfo.RetryIndex = retryParam.GetRetry()
+		// Finalize the previous attempt's response-header detection before the
+		// maps are reset for the next one.
+		service.RecordUpstreamResponseHeaders(relayInfo)
 		relayInfo.UpstreamResponseHeaders = nil
 		relayInfo.CustomerUpstreamResponseHeaders = nil
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
@@ -232,9 +238,16 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		service.AppendUsedChannel(c, channel.Id)
 		if headerDetectionEndpoint != "" {
 			settings, _ := common.GetContextKeyType[dto.ChannelOtherSettings](c, constant.ContextKeyChannelOtherSetting)
-			names := model.ChannelUpstreamResponseHeaderNames(settings.UpstreamResponseHeaderRules, headerDetectionEndpoint, originalStream)
-			if len(names) != 0 {
-				relayInfo.BeginUpstreamResponseHeaderDetectionForScopes(names, model.CustomerUpstreamResponseHeaderCheckEnabled(customerID))
+			rules := model.ChannelUpstreamResponseHeaderNames(settings.UpstreamResponseHeaderRules, headerDetectionEndpoint, originalStream)
+			if len(rules) != 0 {
+				relayInfo.UpstreamResponseHeaderChannelId = channel.Id
+				relayInfo.UpstreamResponseHeaderEndpoint = headerDetectionEndpoint
+				relayInfo.UpstreamResponseHeaderStreamMode = "non_stream"
+				if originalStream {
+					relayInfo.UpstreamResponseHeaderStreamMode = "stream"
+				}
+				relayInfo.BeginUpstreamResponseHeaderDetectionForScopes(rules, model.CustomerUpstreamResponseHeaderCheckEnabled(customerID))
+				prommetrics.RecordUpstreamResponseHeaderAttempt(strconv.Itoa(channel.Id), headerDetectionEndpoint, relayInfo.UpstreamResponseHeaderStreamMode)
 			}
 		}
 		// A soft pin from a previous iteration's retry-override is single-use: it was

@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/prom_metrics"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -360,4 +361,36 @@ func TestUpstreamResponseHeadersStoredInLogAdminInfo(t *testing.T) {
 	assert.Equal(t, map[string]relaycommon.UpstreamResponseHeaderResult{
 		"apim-request-id": {Status: "received", Values: []string{"req-1"}},
 	}, stored.AdminInfo.ChannelUpstreamResponseHeaders)
+}
+
+func TestRecordUpstreamResponseHeadersExportsDetectionResults(t *testing.T) {
+	prommetrics.Init()
+
+	// One matched attempt: one header received, one missing. Attempts without
+	// a matched rule or without a selected channel must export nothing.
+	RecordUpstreamResponseHeaders(&relaycommon.RelayInfo{
+		UpstreamResponseHeaderChannelId:  42,
+		UpstreamResponseHeaderEndpoint:   "messages",
+		UpstreamResponseHeaderStreamMode: "non_stream",
+		UpstreamResponseHeaders: map[string]relaycommon.UpstreamResponseHeaderResult{
+			"x-amzn-requestid": {Status: "received", Values: []string{"aws-req"}},
+			"x-ms-request-id":  {Status: "missing"},
+		},
+	})
+	RecordUpstreamResponseHeaders(&relaycommon.RelayInfo{})
+	RecordUpstreamResponseHeaders(&relaycommon.RelayInfo{
+		UpstreamResponseHeaderEndpoint:   "messages",
+		UpstreamResponseHeaderStreamMode: "non_stream",
+		UpstreamResponseHeaders: map[string]relaycommon.UpstreamResponseHeaderResult{
+			"x-amzn-requestid": {Status: "received"},
+		},
+	})
+
+	recorder := httptest.NewRecorder()
+	prommetrics.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := recorder.Body.String()
+	assert.Contains(t, body,
+		`newapi_upstream_response_header_total{channel="42",endpoint="messages",header="x-amzn-requestid",mode="non_stream",status="received"} 1`)
+	assert.Contains(t, body,
+		`newapi_upstream_response_header_total{channel="42",endpoint="messages",header="x-ms-request-id",mode="non_stream",status="missing"} 1`)
 }

@@ -205,6 +205,15 @@ type RelayInfo struct {
 	AdjustFlags                     AdjustmentFlag
 	UpstreamResponseHeaders         map[string]UpstreamResponseHeaderResult
 	CustomerUpstreamResponseHeaders map[string]UpstreamResponseHeaderResult
+	// UpstreamResponseHeaderChannelId, Endpoint and StreamMode record the
+	// channel rule that matched the current attempt (channel id; messages,
+	// chat_completions or responses; stream or non_stream). They label the
+	// Prometheus counters emitted when the attempt's detection results are
+	// finalized. The channel id is copied from the selected channel because
+	// ChannelMeta is initialized later, inside the relay handler.
+	UpstreamResponseHeaderChannelId  int
+	UpstreamResponseHeaderEndpoint   string
+	UpstreamResponseHeaderStreamMode string
 	// RecentAdjustments marks the customer cache-optimization rules that are
 	// enabled for this attempt and whose customer config changed within the
 	// adjustment-guard grace window. Recomputed per attempt.

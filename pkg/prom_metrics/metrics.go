@@ -58,6 +58,13 @@ var (
 	adjustmentGuard400   *prometheus.CounterVec
 	adjustmentGuardRetry *prometheus.CounterVec
 
+	// Upstream response-header detection counters. attempts is the denominator:
+	// one per relay attempt whose channel rule matched the request endpoint and
+	// stream mode. checks is the numerator: one per configured header per
+	// attempt, labelled by the final detection status.
+	upstreamResponseHeaderAttempts *prometheus.CounterVec
+	upstreamResponseHeaderChecks   *prometheus.CounterVec
+
 	// errorHighCardLabels gates the high-cardinality error labels (model and
 	// customer). When false their values are blanked so a large model/customer
 	// space cannot explode the error metric's series count.
@@ -192,12 +199,21 @@ func Init() {
 			Name: "newapi_adjustment_guard_retry_total",
 			Help: "Outcomes of adjustment-guard retries that replayed a request without its recently changed rules. outcome is retry_success, retry_failed or skipped_response_started.",
 		}, []string{"customer", "channel", "adjustment", "outcome"})
+		upstreamResponseHeaderAttempts = prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "newapi_upstream_response_header_attempts_total",
+			Help: "Relay attempts whose channel response-header rule matched the request endpoint and stream mode, by channel, endpoint and mode. Each retry counts as one attempt.",
+		}, []string{"channel", "endpoint", "mode"})
+		upstreamResponseHeaderChecks = prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "newapi_upstream_response_header_total",
+			Help: "Final upstream response-header detection result per attempt, by channel, endpoint, mode, header and status (received, missing, unavailable).",
+		}, []string{"channel", "endpoint", "mode", "header", "status"})
 		registry.MustRegister(httpRequests, httpDuration, relayRequests,
 			promptTokens, completionTokens, relayDuration, relayTtft, relayTtftUpstreamDelta, relayDurationUpstreamDelta,
 			proxyTtft, proxyTokenSpeed, proxyConnect, quotaUsed, quotaPerUnit, errorsTotal,
 			channelStatQuota, customerStatQuota, profitQuota, driftRequests, driftMismatch,
 			usageCheckRequests, usageCheckTampered, usageCheckUnreported,
-			adjustmentGuard400, adjustmentGuardRetry)
+			adjustmentGuard400, adjustmentGuardRetry,
+			upstreamResponseHeaderAttempts, upstreamResponseHeaderChecks)
 	})
 }
 
@@ -252,6 +268,27 @@ func RecordAdjustmentGuardRetry(customer, channel, adjustment, outcome string) {
 		return
 	}
 	adjustmentGuardRetry.WithLabelValues(customer, channel, adjustment, outcome).Inc()
+}
+
+// RecordUpstreamResponseHeaderAttempt counts one relay attempt whose channel
+// rule matched upstream response-header detection. endpoint is messages,
+// chat_completions or responses; mode is stream or non_stream. No-op when
+// metrics are disabled.
+func RecordUpstreamResponseHeaderAttempt(channel, endpoint, mode string) {
+	if registry == nil {
+		return
+	}
+	upstreamResponseHeaderAttempts.WithLabelValues(channel, endpoint, mode).Inc()
+}
+
+// RecordUpstreamResponseHeader counts the final detection result of one
+// configured header on one relay attempt. status is received, missing or
+// unavailable. No-op when metrics are disabled.
+func RecordUpstreamResponseHeader(channel, endpoint, mode, header, status string) {
+	if registry == nil {
+		return
+	}
+	upstreamResponseHeaderChecks.WithLabelValues(channel, endpoint, mode, header, status).Inc()
 }
 
 // Handler returns an HTTP handler that serves the metrics registry.
