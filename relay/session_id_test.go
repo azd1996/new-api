@@ -3,6 +3,7 @@ package relay
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -14,6 +15,8 @@ import (
 )
 
 func TestClaudeSessionID(t *testing.T) {
+	const hexUserID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	longPrefix := strings.Repeat("a", 127) + "会"
 	cases := []struct {
 		name string
 		body string
@@ -21,7 +24,11 @@ func TestClaudeSessionID(t *testing.T) {
 	}{
 		{"blob with session", `{"metadata":{"user_id":"{\"device_id\":\"d\",\"session_id\":\"sess-abc\"}"}}`, "sess-abc"},
 		{"blob without session", `{"metadata":{"user_id":"{\"device_id\":\"d\"}"}}`, ""},
-		{"non-blob string user_id", `{"metadata":{"user_id":"plain-string"}}`, ""},
+		{"non-blob string user_id", `{"metadata":{"user_id":"  plain-string  "}}`, "plain-string"},
+		{"hex user_id", `{"metadata":{"user_id":"` + hexUserID + `"}}`, hexUserID},
+		{"long user_id keeps whole characters", `{"metadata":{"user_id":"` + longPrefix + `话"}}`, longPrefix},
+		{"blank user_id", `{"metadata":{"user_id":"  "}}`, ""},
+		{"invalid object user_id", `{"metadata":{"user_id":{"session_id":123}}}`, ""},
 		{"no metadata", `{"model":"claude"}`, ""},
 	}
 	for _, tc := range cases {

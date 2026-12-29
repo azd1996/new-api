@@ -34,18 +34,33 @@ func recordRequestSessionID(c *gin.Context, sessionID, source string) {
 }
 
 // claudeSessionID reads the session_id embedded in the final metadata.user_id
-// blob (either the client's own value or the one we injected). Returns "" when
-// the field is absent or the blob is not Claude Code-shaped.
+// blob (either the client's own value or the one we injected). A string that
+// cannot be decoded as a blob is used as the session ID, up to 128 characters.
 func claudeSessionID(jsonData []byte) string {
 	raw := gjson.GetBytes(jsonData, "metadata.user_id")
 	if !raw.Exists() {
 		return ""
 	}
+	value := strings.TrimSpace(raw.String())
 	var blob claudeMetadataUserID
-	if err := common.UnmarshalJsonStr(raw.String(), &blob); err != nil {
+	if err := common.UnmarshalJsonStr(value, &blob); err == nil {
+		return strings.TrimSpace(blob.SessionID)
+	}
+	if raw.Type != gjson.String {
 		return ""
 	}
-	return strings.TrimSpace(blob.SessionID)
+	// Match the character limit of logs.session_id without splitting UTF-8.
+	const maxSessionIDChars = 128
+	if len(value) > maxSessionIDChars {
+		chars := 0
+		for offset := range value {
+			if chars == maxSessionIDChars {
+				return strings.TrimSpace(value[:offset])
+			}
+			chars++
+		}
+	}
+	return value
 }
 
 // responsesSessionID resolves the session identifier and its source for an
