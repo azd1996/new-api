@@ -4,6 +4,7 @@ import (
 	"regexp"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
@@ -155,6 +156,30 @@ var channelAffinitySetting = ChannelAffinitySetting{
 			IncludeUsingGroup:     true,
 			IncludeRuleName:       true,
 			UserAgentInclude:      nil,
+		},
+		{
+			Name:       "customer session openai",
+			ModelRegex: []string{`(?i)^(gpt|gemini)-`},
+			PathRegex:  []string{`^/v1/(chat/completions|responses)$`},
+			KeySources: []ChannelAffinityKeySource{
+				{Type: "context_string", Key: string(constant.ContextKeyExtractedSessionID)},
+			},
+			SessionMode:       "inherit",
+			IncludeUsingGroup: true,
+			IncludeModelName:  true,
+			IncludeRuleName:   true,
+		},
+		{
+			Name:       "customer session gemini",
+			ModelRegex: []string{`(?i)^gemini-`},
+			PathRegex:  []string{`^/v1(beta)?/models/[^:]+:(generateContent|streamGenerateContent)$`},
+			KeySources: []ChannelAffinityKeySource{
+				{Type: "context_string", Key: string(constant.ContextKeyExtractedSessionID)},
+			},
+			SessionMode:       "inherit",
+			IncludeUsingGroup: true,
+			IncludeModelName:  true,
+			IncludeRuleName:   true,
 		},
 	},
 }

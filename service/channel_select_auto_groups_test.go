@@ -295,6 +295,84 @@ func TestSessionRoutingCustomerSwitchForcesStandardPool(t *testing.T) {
 	assert.Equal(t, 2441, channel.Id)
 }
 
+func TestCustomerSessionAffinityAcrossGenerationProtocols(t *testing.T) {
+	defaultAffinity := *operation_setting.GetChannelAffinitySetting()
+	db := setupChannelSelectAutoGroupsTest(t)
+	*operation_setting.GetChannelAffinitySetting() = defaultAffinity
+	require.NoError(t, db.AutoMigrate(&model.Customer{}))
+	for _, customerID := range []string{"affinity-customer-a", "affinity-customer-b"} {
+		customer := &model.Customer{
+			CustomerId: customerID, Name: customerID,
+			SessionIdentity: &common.SessionIdentityConfig{
+				Enabled: true, ModelPrefixes: []string{"gpt-", "gemini-"},
+				Sources: []common.SessionIdentitySource{
+					{Type: common.SessionIdentitySourceHeader, Key: "X-Customer-Session"},
+					{Type: common.SessionIdentitySourceRegex, Path: "metadata.thread", Pattern: "^thread:(.+)$", CaptureGroup: 1},
+				},
+			},
+		}
+		require.NoError(t, customer.Insert())
+		t.Cleanup(func() { require.NoError(t, model.DeleteCustomerById(customer.Id)) })
+	}
+	createSessionRoutingTestChannel(t, db, 2461, "default", "gpt-affinity-test", false, common.ChannelStatusEnabled)
+	createSessionRoutingTestChannel(t, db, 2462, "default", "gemini-affinity-test", false, common.ChannelStatusEnabled)
+	model.InitChannelCache()
+
+	for _, tc := range []struct {
+		path, model string
+		channelID   int
+	}{
+		{"/v1/chat/completions", "gpt-affinity-test", 2461},
+		{"/v1/responses", "gpt-affinity-test", 2461},
+		{"/v1/chat/completions", "gemini-affinity-test", 2462},
+		{"/v1beta/models/gemini-affinity-test:generateContent", "gemini-affinity-test", 2462},
+		{"/v1/models/gemini-affinity-test:streamGenerateContent", "gemini-affinity-test", 2462},
+	} {
+		t.Run(tc.path+"/"+tc.model, func(t *testing.T) {
+			group := "default"
+			seed, _ := sessionRoutingTestRequest(t, group, "", `{"prompt_cache_key":"native-first"}`)
+			seed.Request.URL.Path = tc.path
+			seed.Request.Header.Set("X-Customer-Session", "conversation")
+			common.SetContextKey(seed, constant.ContextKeyTokenCustomerID, "affinity-customer-a")
+			GetPreferredChannelByAffinity(seed, tc.model, group)
+			RecordChannelAffinity(seed, tc.channelID)
+
+			for _, customerID := range []string{"affinity-customer-a", "affinity-customer-b", ""} {
+				ctx, param := sessionRoutingTestRequest(t, group, "", `{"metadata":{"thread":"thread:conversation"},"prompt_cache_key":"native-next"}`)
+				ctx.Request.URL.Path = tc.path
+				param.ModelName, param.RequestPath = tc.model, tc.path
+				common.SetContextKey(ctx, constant.ContextKeyTokenCustomerID, customerID)
+				if customerID == "affinity-customer-a" {
+					selected, _, selectErr := SelectChannelForRequest(ctx, tc.model, param)
+					require.Nil(t, selectErr)
+					require.NotNil(t, selected)
+					assert.Equal(t, tc.channelID, selected.Id)
+					_, affinityUsed := ctx.Get(ginKeyChannelAffinityLogInfo)
+					assert.True(t, affinityUsed, "selection must reuse the binding")
+				} else {
+					_, found := GetPreferredChannelByAffinity(ctx, tc.model, group)
+					assert.False(t, found, "binding must stay scoped to the customer")
+				}
+			}
+		})
+	}
+	t.Run("missing custom identity preserves the Responses native key", func(t *testing.T) {
+		const modelName, group = "gpt-affinity-test", "default"
+		seed, _ := sessionRoutingTestRequest(t, group, "", `{"prompt_cache_key":"native-only"}`)
+		seed.Request.URL.Path = "/v1/responses"
+		_, found := GetPreferredChannelByAffinity(seed, modelName, group)
+		require.False(t, found)
+		RecordChannelAffinity(seed, 2461)
+
+		ctx, _ := sessionRoutingTestRequest(t, group, "", `{"prompt_cache_key":"native-only"}`)
+		ctx.Request.URL.Path = "/v1/responses"
+		common.SetContextKey(ctx, constant.ContextKeyTokenCustomerID, "affinity-customer-a")
+		channelID, found := GetPreferredChannelByAffinity(ctx, modelName, group)
+		assert.True(t, found)
+		assert.Equal(t, 2461, channelID)
+	})
+}
+
 func TestSessionRoutingAutoUsesActualGroupSwitch(t *testing.T) {
 	db := setupChannelSelectAutoGroupsTest(t)
 	const offGroup, onGroup = "behind-cdnaigw_off", "behind-cdnaigw_on"

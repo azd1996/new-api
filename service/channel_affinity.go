@@ -1,8 +1,11 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"hash/fnv"
 	"maps"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -580,6 +583,53 @@ type originalChannelAffinity struct {
 	// ExtractedSessionID is the customer-scoped session identity resolved
 	// before affinity matching (custom extraction or an explicit header).
 	ExtractedSessionID string
+	// Only the new protocol paths fall back to the rule's native key when its
+	// value filter rejects the extracted identity. Preserve Claude's behavior.
+	CustomerExtraction bool
+}
+
+// resolveCustomerAffinityIdentity uses only explicitly configured sources;
+// Claude's synthesis and legacy fallback remain in the Messages path.
+func resolveCustomerAffinityIdentity(c *gin.Context, modelName string) string {
+	path := c.Request.URL.Path
+	// The Responses WebSocket runner also presents each response.create as a
+	// synthetic POST /v1/responses with its own JSON body.
+	if c.Request.Method != http.MethodPost || c.Request.Body == nil ||
+		!strings.HasPrefix(c.GetHeader("Content-Type"), "application/json") {
+		return ""
+	}
+	if path != "/v1/chat/completions" && path != "/v1/responses" {
+		modelPath, native := strings.CutPrefix(path, "/v1beta/models/")
+		if !native {
+			modelPath, native = strings.CutPrefix(path, "/v1/models/")
+		}
+		_, action, _ := strings.Cut(modelPath, ":")
+		if !native || (action != "generateContent" && action != "streamGenerateContent") {
+			return ""
+		}
+	}
+	customerID, _ := common.CustomerFromContext(c)
+	cfg := model.GetCustomerSessionIdentity(customerID)
+	if !cfg.Matches(modelName) || len(cfg.Sources) == 0 {
+		return ""
+	}
+	storage, err := common.GetBodyStorage(c)
+	if err != nil {
+		return ""
+	}
+	body, err := storage.Bytes()
+	if err != nil {
+		return ""
+	}
+	value, _ := common.ExtractSessionIdentity(cfg, body, c.Request.Header)
+	if value == "" {
+		return ""
+	}
+	normalized := common.NormalizeSessionIdentityValue(value, cfg.Transform)
+	// Bound the affinity key and keep raw IDs or prompt text out of the cache.
+	// Length-prefix the customer ID so user-controlled values cannot shift the boundary.
+	digest := sha256.Sum256([]byte(strconv.Itoa(len(customerID)) + ":" + customerID + normalized))
+	return hex.EncodeToString(digest[:])
 }
 
 // PrepareOriginalRequestChannelAffinity freezes configured key sources before
@@ -625,7 +675,8 @@ func matchOriginalChannelAffinity(original *originalChannelAffinity) *channelAff
 		}
 		var affinityValue string
 		var usedSource operation_setting.ChannelAffinityKeySource
-		if original.ExtractedSessionID != "" {
+		if original.ExtractedSessionID != "" && (!original.CustomerExtraction ||
+			rule.ValueRegex == "" || matchAnyRegexCached([]string{rule.ValueRegex}, original.ExtractedSessionID)) {
 			// A customer-scoped session identity was resolved before matching.
 			// It wins over the rule's own sources so a custom extraction cannot
 			// be overridden by an unrelated field in the same request.
@@ -675,11 +726,15 @@ func prepareOriginalChannelAffinityInputs(c *gin.Context, modelName string) *ori
 	}
 	// The pre-resolved session identity is the highest-priority key source for
 	// any rule it matches, regardless of how the persisted rules are ordered.
-	original.ExtractedSessionID = common.GetContextKeyString(c, constant.ContextKeyExtractedSessionID)
 	if c != nil && c.Request != nil {
+		original.ExtractedSessionID = common.GetContextKeyString(c, constant.ContextKeyExtractedSessionID)
 		original.UserAgent = c.Request.UserAgent()
 		if c.Request.URL != nil {
 			original.Path = c.Request.URL.Path
+			if original.ExtractedSessionID == "" {
+				original.ExtractedSessionID = resolveCustomerAffinityIdentity(c, modelName)
+				original.CustomerExtraction = original.ExtractedSessionID != ""
+			}
 		}
 	}
 	if setting := operation_setting.GetChannelAffinitySetting(); setting != nil {
