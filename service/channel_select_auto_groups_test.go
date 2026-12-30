@@ -330,7 +330,7 @@ func TestCustomerSessionAffinityAcrossGenerationProtocols(t *testing.T) {
 	} {
 		t.Run(tc.path+"/"+tc.model, func(t *testing.T) {
 			group := "default"
-			seed, _ := sessionRoutingTestRequest(t, group, "", `{"prompt_cache_key":"native-first"}`)
+			seed, _ := sessionRoutingTestRequest(t, group, "", `{}`)
 			seed.Request.URL.Path = tc.path
 			seed.Request.Header.Set("X-Customer-Session", "conversation")
 			common.SetContextKey(seed, constant.ContextKeyTokenCustomerID, "affinity-customer-a")
@@ -338,7 +338,7 @@ func TestCustomerSessionAffinityAcrossGenerationProtocols(t *testing.T) {
 			RecordChannelAffinity(seed, tc.channelID)
 
 			for _, customerID := range []string{"affinity-customer-a", "affinity-customer-b", ""} {
-				ctx, param := sessionRoutingTestRequest(t, group, "", `{"metadata":{"thread":"thread:conversation"},"prompt_cache_key":"native-next"}`)
+				ctx, param := sessionRoutingTestRequest(t, group, "", `{"metadata":{"thread":"thread:conversation"},"prompt_cache_key":"  "}`)
 				ctx.Request.URL.Path = tc.path
 				param.ModelName, param.RequestPath = tc.model, tc.path
 				common.SetContextKey(ctx, constant.ContextKeyTokenCustomerID, customerID)
@@ -356,21 +356,24 @@ func TestCustomerSessionAffinityAcrossGenerationProtocols(t *testing.T) {
 			}
 		})
 	}
-	t.Run("missing custom identity preserves the Responses native key", func(t *testing.T) {
-		const modelName, group = "gpt-affinity-test", "default"
-		seed, _ := sessionRoutingTestRequest(t, group, "", `{"prompt_cache_key":"native-only"}`)
-		seed.Request.URL.Path = "/v1/responses"
-		_, found := GetPreferredChannelByAffinity(seed, modelName, group)
-		require.False(t, found)
-		RecordChannelAffinity(seed, 2461)
+	for _, path := range []string{"/v1/chat/completions", "/v1/responses"} {
+		t.Run("native key wins on "+path, func(t *testing.T) {
+			const modelName, group = "gpt-affinity-test", "default"
+			seed, _ := sessionRoutingTestRequest(t, group, "", `{"prompt_cache_key":"native-only"}`)
+			seed.Request.URL.Path = path
+			_, found := GetPreferredChannelByAffinity(seed, modelName, group)
+			require.False(t, found)
+			RecordChannelAffinity(seed, 2461)
 
-		ctx, _ := sessionRoutingTestRequest(t, group, "", `{"prompt_cache_key":"native-only"}`)
-		ctx.Request.URL.Path = "/v1/responses"
-		common.SetContextKey(ctx, constant.ContextKeyTokenCustomerID, "affinity-customer-a")
-		channelID, found := GetPreferredChannelByAffinity(ctx, modelName, group)
-		assert.True(t, found)
-		assert.Equal(t, 2461, channelID)
-	})
+			ctx, _ := sessionRoutingTestRequest(t, group, "", `{"prompt_cache_key":"native-only"}`)
+			ctx.Request.URL.Path = path
+			ctx.Request.Header.Set("X-Customer-Session", "conversation")
+			common.SetContextKey(ctx, constant.ContextKeyTokenCustomerID, "affinity-customer-a")
+			channelID, found := GetPreferredChannelByAffinity(ctx, modelName, group)
+			assert.True(t, found)
+			assert.Equal(t, 2461, channelID)
+		})
+	}
 }
 
 func TestSessionRoutingAutoUsesActualGroupSwitch(t *testing.T) {

@@ -580,6 +580,8 @@ type originalChannelAffinity struct {
 	Values    map[operation_setting.ChannelAffinityKeySource]channelAffinitySourceValue
 	ModelName string
 	Match     *channelAffinityMatch
+	// PromptCacheKey is supplied by the client on a GPT Chat or Responses request.
+	PromptCacheKey string
 	// ExtractedSessionID is the customer-scoped session identity resolved
 	// before affinity matching (custom extraction or an explicit header).
 	ExtractedSessionID string
@@ -588,48 +590,70 @@ type originalChannelAffinity struct {
 	CustomerExtraction bool
 }
 
-// resolveCustomerAffinityIdentity uses only explicitly configured sources;
-// Claude's synthesis and legacy fallback remain in the Messages path.
-func resolveCustomerAffinityIdentity(c *gin.Context, modelName string) string {
-	path := c.Request.URL.Path
+// resolveOriginalSessionIdentity checks GPT's native key before running any
+// customer extraction. Claude's synthesis stays in the Messages path.
+func resolveOriginalSessionIdentity(c *gin.Context, original *originalChannelAffinity) {
+	path := original.Path
+	openAI := path == "/v1/chat/completions" || path == "/v1/responses"
 	// The Responses WebSocket runner also presents each response.create as a
 	// synthetic POST /v1/responses with its own JSON body.
 	if c.Request.Method != http.MethodPost || c.Request.Body == nil ||
 		!strings.HasPrefix(c.GetHeader("Content-Type"), "application/json") {
-		return ""
+		return
 	}
-	if path != "/v1/chat/completions" && path != "/v1/responses" {
+	if !openAI {
 		modelPath, native := strings.CutPrefix(path, "/v1beta/models/")
 		if !native {
 			modelPath, native = strings.CutPrefix(path, "/v1/models/")
 		}
 		_, action, _ := strings.Cut(modelPath, ":")
 		if !native || (action != "generateContent" && action != "streamGenerateContent") {
-			return ""
+			return
+		}
+	}
+	var body []byte
+	if openAI && strings.HasPrefix(strings.ToLower(original.ModelName), "gpt-") {
+		storage, err := common.GetBodyStorage(c)
+		if err != nil {
+			return
+		}
+		body, err = storage.Bytes()
+		if err != nil {
+			return
+		}
+		key := gjson.GetBytes(body, "prompt_cache_key")
+		if key.Type == gjson.String {
+			original.PromptCacheKey = strings.TrimSpace(key.String())
+			if original.PromptCacheKey != "" {
+				return
+			}
 		}
 	}
 	customerID, _ := common.CustomerFromContext(c)
 	cfg := model.GetCustomerSessionIdentity(customerID)
-	if !cfg.Matches(modelName) || len(cfg.Sources) == 0 {
-		return ""
+	if !cfg.Matches(original.ModelName) || len(cfg.Sources) == 0 {
+		return
 	}
-	storage, err := common.GetBodyStorage(c)
-	if err != nil {
-		return ""
-	}
-	body, err := storage.Bytes()
-	if err != nil {
-		return ""
+	if body == nil {
+		storage, err := common.GetBodyStorage(c)
+		if err != nil {
+			return
+		}
+		body, err = storage.Bytes()
+		if err != nil {
+			return
+		}
 	}
 	value, _ := common.ExtractSessionIdentity(cfg, body, c.Request.Header)
 	if value == "" {
-		return ""
+		return
 	}
 	normalized := common.NormalizeSessionIdentityValue(value, cfg.Transform)
 	// Bound the affinity key and keep raw IDs or prompt text out of the cache.
 	// Length-prefix the customer ID so user-controlled values cannot shift the boundary.
 	digest := sha256.Sum256([]byte(strconv.Itoa(len(customerID)) + ":" + customerID + normalized))
-	return hex.EncodeToString(digest[:])
+	original.ExtractedSessionID = hex.EncodeToString(digest[:])
+	original.CustomerExtraction = true
 }
 
 // PrepareOriginalRequestChannelAffinity freezes configured key sources before
@@ -675,7 +699,10 @@ func matchOriginalChannelAffinity(original *originalChannelAffinity) *channelAff
 		}
 		var affinityValue string
 		var usedSource operation_setting.ChannelAffinityKeySource
-		if original.ExtractedSessionID != "" && (!original.CustomerExtraction ||
+		if original.PromptCacheKey != "" {
+			affinityValue = original.PromptCacheKey
+			usedSource = operation_setting.ChannelAffinityKeySource{Type: "gjson", Path: "prompt_cache_key"}
+		} else if original.ExtractedSessionID != "" && (!original.CustomerExtraction ||
 			rule.ValueRegex == "" || matchAnyRegexCached([]string{rule.ValueRegex}, original.ExtractedSessionID)) {
 			// A customer-scoped session identity was resolved before matching.
 			// It wins over the rule's own sources so a custom extraction cannot
@@ -724,16 +751,13 @@ func prepareOriginalChannelAffinityInputs(c *gin.Context, modelName string) *ori
 		ModelName: modelName,
 		Values:    make(map[operation_setting.ChannelAffinityKeySource]channelAffinitySourceValue),
 	}
-	// The pre-resolved session identity is the highest-priority key source for
-	// any rule it matches, regardless of how the persisted rules are ordered.
 	if c != nil && c.Request != nil {
 		original.ExtractedSessionID = common.GetContextKeyString(c, constant.ContextKeyExtractedSessionID)
 		original.UserAgent = c.Request.UserAgent()
 		if c.Request.URL != nil {
 			original.Path = c.Request.URL.Path
 			if original.ExtractedSessionID == "" {
-				original.ExtractedSessionID = resolveCustomerAffinityIdentity(c, modelName)
-				original.CustomerExtraction = original.ExtractedSessionID != ""
+				resolveOriginalSessionIdentity(c, original)
 			}
 		}
 	}
