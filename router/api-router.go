@@ -381,6 +381,8 @@ func SetApiRouter(router *gin.Engine) {
 		}
 		logRoute := apiRouter.Group("/log")
 		logRoute.GET("/", middleware.AdminAuth(), controller.GetAllLogs)
+		logRoute.GET("/sources", middleware.AdminAuth(), controller.GetLogReadSources)
+		logRoute.DELETE("/sources/:id", middleware.RootAuth(), controller.DeleteLogReadSource)
 		logRoute.GET("/error-stats", middleware.AdminAuth(), controller.GetErrorStats)
 		logRoute.GET("/error-signature-rules", middleware.AdminAuth(), controller.GetErrorSignatureRules)
 		logRoute.PUT("/error-signature-rules", middleware.AdminAuth(), controller.UpdateErrorSignatureRules)

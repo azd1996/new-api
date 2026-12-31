@@ -106,6 +106,7 @@ func logFilterFromQuery(c *gin.Context, admin bool) (model.LogFilter, error) {
 		SessionId:         c.Query("session_id"),
 		ErrorKeyword:      c.Query("error_keyword"),
 		RequestKeyRenamed: c.Query("request_key_rename") == "true",
+		Sources:           splitLogSources(c.Query("sources")),
 	}
 	if sc, e := strconv.Atoi(c.Query("status_code")); e == nil {
 		filter.StatusCode = sc
@@ -150,6 +151,19 @@ func logFilterFromQuery(c *gin.Context, admin bool) (model.LogFilter, error) {
 	return filter, nil
 }
 
+func splitLogSources(value string) []string {
+	if value == "" {
+		return nil
+	}
+	var result []string
+	for _, source := range strings.Split(value, ",") {
+		if source = strings.TrimSpace(source); source != "" {
+			result = append(result, source)
+		}
+	}
+	return result
+}
+
 // limitLogTimeRange returns the start of a log or dashboard search kept within
 // the longest log time range. A missing start reaches back the whole range, and
 // time after now does not count toward it.
@@ -175,7 +189,8 @@ func GetAllLogs(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, err)
 		return
 	}
-	logs, total, err := model.GetAllLogs(filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	filter.UserId = c.GetInt("id")
+	logs, total, err := model.GetAllLogsForSources(filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -321,7 +336,8 @@ func GetUserLogs(c *gin.Context) {
 		}
 		filter.StartTimestamp = startTimestamp
 	}
-	logs, total, err := model.GetUserLogs(c.GetInt("id"), filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	filter.UserId = c.GetInt("id")
+	logs, total, err := model.GetAllLogsForSources(filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -364,6 +380,7 @@ func exportLogs(c *gin.Context, all bool) {
 	filter.StartTimestamp = startTimestamp
 
 	userId := c.GetInt("id")
+	filter.UserId = userId
 	release, ok, err := service.AcquireLogExportLock(userId)
 	if err != nil {
 		common.SysError(common.LogText("failed to lock log export: %s", err.Error()))

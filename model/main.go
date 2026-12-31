@@ -398,6 +398,7 @@ func migrateDB() error {
 		&ErrorSignatureAlias{},
 		&UserQuotaPolicy{},
 		&BalanceAlertState{},
+		&LogReadSource{},
 	)
 	if err != nil {
 		return err

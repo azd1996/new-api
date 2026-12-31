@@ -1013,6 +1013,8 @@ func (r LogTokenRange) apply(tx *gorm.DB, column string) (*gorm.DB, error) {
 // Channel/Group each accept multiple values with an include/exclude operator; a
 // single include value reproduces the former scalar behavior.
 type LogFilter struct {
+	UserId            int
+	Sources           []string
 	PromptTokens      LogTokenRange
 	CompletionTokens  LogTokenRange
 	Type              int

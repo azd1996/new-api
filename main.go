@@ -428,6 +428,9 @@ func InitResources() error {
 	if err != nil {
 		return err
 	}
+	if err = model.InitLogReadSources(common.GetEnvOrDefaultString("INSTANCE_ID", "")); err != nil {
+		return err
+	}
 
 	// Initialize the log shipper (dual-write of log rows to a local file for
 	// LoongCollector). Must come after InitLogDB: it is a second destination
