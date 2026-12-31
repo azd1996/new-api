@@ -276,11 +276,10 @@ func TestLogFilterMatchesAdminInfoCustomerNameAndTraceTag(t *testing.T) {
 	assert.Empty(t, findIDs(LogFilter{SessionIdSource: LogFieldFilter{Values: []string{"content-fallback"}}}))
 }
 
-// TestLogFilterCustomerFallsBackToOtherJSON pins that the customer_id /
-// customer_name filters also match rows whose decoded customer lives only in
-// the Other JSON blob (rows written before the dedicated columns were added),
-// and that the __none__ sentinel selects rows with no decoded customer.
-func TestLogFilterCustomerFallsBackToOtherJSON(t *testing.T) {
+// TestLogFilterCustomerUsesIndexedColumns pins that customer_id and
+// customer_name filters use only their dedicated indexed columns, while the
+// __none__ sentinel selects rows with no decoded customer.
+func TestLogFilterCustomerUsesIndexedColumns(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&Log{}))
@@ -307,9 +306,9 @@ func TestLogFilterCustomerFallsBackToOtherJSON(t *testing.T) {
 
 	assert.Equal(t, []int{1}, findIDs(LogFilter{CustomerId: "cust-new"}))
 	assert.Equal(t, []int{1}, findIDs(LogFilter{CustomerName: "NewCo"}))
-	// Legacy rows (column empty) are found via the Other JSON fallback.
-	assert.Equal(t, []int{2}, findIDs(LogFilter{CustomerId: "cust-legacy"}))
-	assert.Equal(t, []int{2}, findIDs(LogFilter{CustomerName: "LegacyCo"}))
+	// Legacy values stored only in Other are not matched by the indexed columns.
+	assert.Empty(t, findIDs(LogFilter{CustomerId: "cust-legacy"}))
+	assert.Empty(t, findIDs(LogFilter{CustomerName: "LegacyCo"}))
 	// __none__ selects rows with no decoded customer.
 	assert.Equal(t, []int{3}, findIDs(LogFilter{CustomerId: customerNoneFilter}))
 }

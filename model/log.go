@@ -1111,21 +1111,18 @@ func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 	if f.DownstreamRequestId != "" {
 		tx = tx.Where("logs.downstream_request_id = ?", f.DownstreamRequestId)
 	}
-	// customer_id / customer_name live in dedicated indexed columns for rows
-	// written since those columns were added, but older rows carry the decoded
-	// values only in the Other JSON blob. Match either so historical logs stay
-	// searchable; the __none__ sentinel selects rows with no decoded customer.
+	// customer_id / customer_name live in dedicated indexed columns. Keep
+	// exact-match filters on those columns so they can use their indexes; the
+	// __none__ sentinel selects rows with no decoded customer.
 	if f.CustomerId == customerNoneFilter || f.CustomerName == customerNoneFilter {
 		cond, pat := otherFieldAbsentCondition("logs.other", "customer_id")
 		tx = tx.Where(cond, pat)
 	} else {
 		if f.CustomerId != "" {
-			cond, pat := otherFieldLikeCondition("logs.other", "customer_id", f.CustomerId)
-			tx = tx.Where("(logs.customer_id = ? OR "+cond+")", f.CustomerId, pat)
+			tx = tx.Where("logs.customer_id = ?", f.CustomerId)
 		}
 		if f.CustomerName != "" {
-			cond, pat := otherFieldLikeCondition("logs.other", "customer_name", f.CustomerName)
-			tx = tx.Where("(logs.customer_name = ? OR "+cond+")", f.CustomerName, pat)
+			tx = tx.Where("logs.customer_name = ?", f.CustomerName)
 		}
 	}
 	if tx, err = applyLogFieldFilter(tx, "logs.node_name", f.NodeName, false); err != nil {
